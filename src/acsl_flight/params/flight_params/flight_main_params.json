@@ -5,9 +5,15 @@
 		"start_time": 10,
 		"user_defined_trajectory_file": "takeoff_1meter.json",
 		"hover_after_trajectory_time_seconds": 10.0,
-		"mocap": false,
+		"mocap": true,
 		"vio": false,
 		"weatherApp": false,
 		"controller_rate": 10
+	},
+	"MotorFailureParams": {
+		"enabled": false,
+		"motor_id": 1,
+		"failure_time_after_takeoff": 17.0,
+		"total_efficiency": 0.5
 	}
 }
