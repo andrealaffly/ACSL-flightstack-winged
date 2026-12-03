@@ -63,7 +63,7 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 201
+#define NSI 111
 
 namespace _quadm_{
 namespace _mrac_geometric_{

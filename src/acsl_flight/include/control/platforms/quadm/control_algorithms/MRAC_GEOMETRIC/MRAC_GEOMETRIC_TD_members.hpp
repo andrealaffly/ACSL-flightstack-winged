@@ -67,7 +67,7 @@ struct controller_internal_parameters {
     Matrix<double, 3, 3> Kd_tran;            // Derivative Gains for the translational control
     Matrix<double, 6, 6> Gamma_x_tran;       // Adaptive Gains for the translational control
     Matrix<double, 3, 3> Gamma_r_tran;       // Adaptive Gains for the translational control
-    Matrix<double, 30, 30> Gamma_Theta_tran; // Adaptive Gains for the translational control
+    Matrix<double, 6, 6> Gamma_Theta_tran; // Adaptive Gains for the translational control
     Matrix<double, 6, 6> Q_tran;          	// Lyapunov weighting matrix
     Matrix<double, 6, 6> P_tran;          	// Solution matrix to continuous Lyapunov equation
     Matrix<double, 6, 6> A_tran;          	// Translational system matrix
@@ -100,7 +100,7 @@ struct controller_internal_parameters {
     Matrix<double, 3, 1> Ka_att;             // The axis scaling gaisn for the rotational control
     Matrix<double, 3, 3>  Gamma_x_rot;    	// Adaptive gain for state feedback parameters
     Matrix<double, 3, 3>  Gamma_r_rot;    	// Adaptive gain for command tracking parameters
-    Matrix<double, 12, 12> Gamma_Theta_rot;  // Adaptive gain for dynamic regression parameters
+    Matrix<double, 6, 6> Gamma_Theta_rot;    // Adaptive gain for dynamic regression parameters
     Matrix<double, 3, 3> Q_rot;           	// Lyapunov weighting matrix (rotation)
     Matrix<double, 3, 3> P_rot;           	// Lyapunov solution matrix (rotation)
     Matrix<double, 3, 3> A_rot;           	// Rotational system matrix
@@ -128,7 +128,7 @@ struct controller_integrated_state_members {
   Matrix<double, 6, 1> x_tran_ref;				    // Reference model in I
   Matrix<double, 6, 3> K_hat_x_tran;   			// Translational Adaptive gains for x
   Matrix<double, 3, 3> K_hat_r_tran;	    		// Translational Adaptive gains for r
-  Matrix<double, 30, 3> Theta_hat_tran;	    	// Translational Adaptive gains for Theta
+  Matrix<double, 6, 3> Theta_hat_tran;	    	// Translational Adaptive gains for Theta
 
   Matrix<double, 2, 1> state_mu_x_filter;          // States for filter
   Matrix<double, 2, 1> state_mu_y_filter;          // States for filter
@@ -141,7 +141,7 @@ struct controller_integrated_state_members {
   Matrix<double, 3, 1> omega_ref;  			    // Angular Velocity Reference model
   Matrix<double, 3, 3> K_hat_x_rot;			    // Rotational Adaptive gains for x
   Matrix<double, 3, 3> K_hat_r_rot;			    // Rotational Adaptive gains for r
-  Matrix<double, 12, 3> Theta_hat_rot;			    // Rotational Adaptive gains for Theta
+  Matrix<double, 6, 3> Theta_hat_rot;			    // Rotational Adaptive gains for Theta
 };
 
 // Structure for all the internal members of the controller
@@ -164,9 +164,9 @@ struct controller_internal_members {
   Matrix<double, 3, 1> e_tran_vel;                        // Translational error in velocity
   Matrix<double, 6, 3> K_hat_x_tran_dot;				   // Adaptive gain to be integrated
   Matrix<double, 3, 3> K_hat_r_tran_dot;				   // Adaptive gain to be integrated
-  Matrix<double, 30, 3> Theta_hat_tran_dot;			   // Adaptive gain to be integrated
-  Matrix<double, 27, 1> outer_loop_regressor;			   // Outer loop regressor
-  Matrix<double, 30, 1> augmented_outer_loop_regressor;   // Outer loop augmented regressor
+  Matrix<double, 6, 3> Theta_hat_tran_dot;			   // Adaptive gain to be integrated
+  Matrix<double, 3, 1> outer_loop_regressor;			   // Outer loop regressor
+  Matrix<double, 6, 1> augmented_outer_loop_regressor;   // Outer loop augmented regressor
   double dead_zone_value_translational;						   // Dead zone val - OL
   bool proj_op_activated_K_hat_x_translational;				   // Projection activation boolean - OL - K_hat_x
   bool proj_op_activated_K_hat_r_translational;				   // Projection activation boolean - OL - K_hat_r
@@ -213,14 +213,14 @@ struct controller_internal_members {
   Matrix<double, 3, 1> e_omega_ref;                       // Angular velocity reference model error
   Matrix<double, 3, 1> omega_e;                           // Error in the angular velocities
   Matrix<double, 3, 1> Xi_e;                              // Error in the attitude states
-  Matrix<double, 9, 1> inner_loop_regressor;			   // Inner loop regressor vector
-  Matrix<double, 12, 1> augmented_inner_loop_regressor;   // Inner loop augmented regressor vector    
+  Matrix<double, 3, 1> inner_loop_regressor;			   // Inner loop regressor vector
+  Matrix<double, 6, 1> augmented_inner_loop_regressor;   // Inner loop augmented regressor vector    
   Matrix<double, 3, 1> tau_rot_baseline;                  // Baseline rotational control input 
   Matrix<double, 3, 1> tau_rot_adaptive;                  // Adaptive rotational control input 
   Matrix<double, 3, 1> tau_rot;                           // Rotational Control action
   Matrix<double, 3, 3> K_hat_x_rot_dot;				   // Adaptive gain to be integrated
   Matrix<double, 3, 3> K_hat_r_rot_dot;				   // Adaptive gain to be integrated
-  Matrix<double, 12, 3> Theta_hat_rot_dot;				   // Adaptive gain to be integrated
+  Matrix<double, 6, 3> Theta_hat_rot_dot;				   // Adaptive gain to be integrated
   double dead_zone_value_rotational;							   // Dead zone val - IL
   bool proj_op_activated_K_hat_x_rotational;					   // Projection activation boolean - IL - K_hat_x
   bool proj_op_activated_K_hat_r_rotational;					   // Projection activation boolean - IL - K_hat_r
