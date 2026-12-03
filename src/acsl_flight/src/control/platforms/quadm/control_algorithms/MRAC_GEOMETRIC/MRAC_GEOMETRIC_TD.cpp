@@ -115,7 +115,7 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
   cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
   cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
   cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
-  cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
+  cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
   cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
 
   // Rotational parameters
@@ -126,7 +126,7 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
   cip.Ka_att = jsonToScaledMatrix<double, 3, 1>(j["ROTATIONAL"]["Ka_rotational"]);
   cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
   cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
-  cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
+  cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 6, 6>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
   cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
 
   // Differentiator matrices
@@ -357,8 +357,11 @@ void mrac_geometric::compute_translational_control_in_I()
                                   + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
                                   - MASS * G * e3_basis;                       // Weight Dynamic inversion term
 
-  // Temp regressor
-  cim.outer_loop_regressor.setZero();
+  // Outer loop regressor (aerodynamic drag term)
+  // Compute velocity in body frame J: v_J = R_ij * v_I
+  Matrix<double, 3, 1> v_J = cim.Rij * cim.x_tran_vel;
+  double v_J_norm = v_J.norm();
+  cim.outer_loop_regressor << -0.5 * v_J * v_J_norm;
                                   
   // Compute the augmented regressor vector
   cim.augmented_outer_loop_regressor << cim.mu_tran_baseline,
@@ -427,7 +430,7 @@ void mrac_geometric::compute_translational_control_in_I()
 
   // Adaptive control law
   cim.mu_tran_adaptive << csm.K_hat_x_tran.transpose() * cim.x_tran
-                        + csm.K_hat_r_tran.transpose() * cim.r_cmd_tran;
+                        + csm.K_hat_r_tran.transpose() * cim.r_cmd_tran
                         - csm.Theta_hat_tran.transpose() * cim.augmented_outer_loop_regressor;
 
   // Compute with the dynamic inversion without aerodynamics
@@ -578,8 +581,10 @@ void mrac_geometric::compute_rotational_control()
                                                 - cip.Kd_att * cim.omega_e)    // Derivative term
                                                 + fft;                         // Feedforward term
 
-  // Temp regressor
-  cim.inner_loop_regressor.setZero();
+  // Inner loop regressor
+  cim.inner_loop_regressor << cim.omega(1) * cim.omega(2),
+                              cim.omega(0) * cim.omega(2),
+                              cim.omega(0) * cim.omega(1);
 
   // Compute the augmented regressor vector
   cim.augmented_inner_loop_regressor << cim.tau_rot_baseline, cim.inner_loop_regressor;
