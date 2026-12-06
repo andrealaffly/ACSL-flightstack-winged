@@ -241,19 +241,16 @@ namespace _control_
             case 1: // Logic after arm time and before start time
                 if (time_current_ > flight_params_ptr->arm_time && time_current_ < flight_params_ptr->start_time)
                 {
-                    // Publish least motor spin for quadcopters
-                    publish_offboard_control_mode();      
+                    // Publish least motor spin on the motors the platform uses (motors_in_use, control_config.hpp)
+                    publish_offboard_control_mode();
 
                     if constexpr (_config_param_::PUBLISH_ACTUATOR)
-                    {              
-                        publish_actuator_motors(get_min_thrust(),
-                                                get_min_thrust(),
-                                                get_min_thrust(),
-                                                get_min_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust());
+                    {
+                        auto idle = [this](int motor) {
+                            return motor <= motors_in_use ? get_min_thrust() : get_zero_thrust();
+                        };
+                        publish_actuator_motors(idle(1), idle(2), idle(3), idle(4),
+                                                idle(5), idle(6), idle(7), idle(8));
                     }
                     else
                     {

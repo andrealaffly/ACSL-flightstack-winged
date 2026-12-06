@@ -50,6 +50,8 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
 #ifndef AERO_QRBP_
 #define AERO_QRBP_
 
+#include <algorithm>
+#include <cmath>
 #include "qrbp.hpp"
 
 namespace _qrbp_{
@@ -61,8 +63,6 @@ struct AeroStates {
     double alpha_up;  // Angle of attack of the upper wing
     double alpha_lw;  // Angle of attack of the lower wing
     double beta;      // Side slip angle at the center of mass
-    double beta_lt;   // Side slip angle for the left stabilizer
-    double beta_rt;   // Side slip angle for the right stabilizer
 };
 
 // Aerodynamic coefficients for the QRBP
@@ -70,80 +70,55 @@ struct AeroCoeff {
   // Coefficients for lift of the wings and stabilizers
   double Cl_up;     // Aerodynamic lift coefficient for upper wing
   double Cl_lw;     // Aerodynamic lift coefficient for lower wing
-  double Cl_lt;     // Aerodynamic lift coefficient for left stabilizer
-  double Cl_rt;     // Aerodynamic lift coefficient for right stabilizer
 
 // Coeffficient for drag of the wings and stabilizers
   double Cd_up;     // Aerodynamic drag coefficient for upper wing
   double Cd_lw;     // Aerodynamic drag coefficient for lower wing
-  double Cd_lt;     // Aerodynamic drag coefficient for left stabilizer
-  double Cd_rt;     // Aerodynamic drag coefficient for right stabilizer
 
 // Coefficient for moment of the wings and stabilizers
   double Cm_up;     // Aerodynamic moment coefficient for upper wing
   double Cm_lw;     // Aerodynamic moment coefficient for lower wing
-  double Cm_lt;     // Aerodynamic moment coefficient for left stabilizer
-  double Cm_rt;     // Aerodynamic moment coefficient for right stabilizer
 };
 
 // Structure for all the aerodynamic members of the controller
 struct AeroDynamicMembers
 {
-  Eigen::Matrix<double, 3,1> F_aero;                   // Aerodynamic Forces
+  Eigen::Matrix<double, 3,1> F_aero;                   // Aerodynamic Forces in W [drag; sideforce; lift]
   Eigen::Matrix<double, 3,1> outer_loop_dynamic_inv;   // Aero Baseline dynamic inversion - outer loop
-  Eigen::Matrix<double, 3,1> M_aero;                   // Aerodynamic Moments
+  Eigen::Matrix<double, 3,1> M_aero;                   // Aerodynamic Moments in J
   Eigen::Matrix<double, 3,1> inner_loop_dynamic_inv;   // Aero Baseline dynamic inversion - inner loop
 };
 
 
 // Inline function to compute the Aerodynamic angles for the NACA-0012 airfoil
-inline AeroStates computeAeroStatesNACA0012Quad(const double u, const double v, const double w, 
+inline AeroStates computeAeroStatesNACA0012Quad(const double u, const double v, const double w,
                                                 const double w_x, const double w_y, const double w_z)
 {
     AeroStates states;
-    
+
+    // Velocity of the center of mass and of the aerodynamic center of each wing in J
+    const Eigen::Vector3d v_J(u, v, w);
+    const Eigen::Vector3d omega_J(w_x, w_y, w_z);
+    const Eigen::Vector3d v_up = v_J + omega_J.cross(R_UP);
+    const Eigen::Vector3d v_lw = v_J + omega_J.cross(R_LW);
+
     // Precompute common expressions
-    double u_sq = u * u;
-    double v_sq = v * v;
-    double w_sq = w * w;
-    
-    double LY_wz = LY * w_z;
-    double LY_wx = LY * w_x;
-
-    // Compute intermediate values
-    double c2 = -(w - LX * w_y);
-    double c3 = -(w + LX * w_y);
-    double c4 = sqrt(u_sq + w_sq);
-    double c5 = sqrt((u + LY_wz) * (u + LY_wz) + (w - LY_wx) * (w - LY_wx));
-    double c6 = sqrt((u - LY_wz) * (u - LY_wz) + (w + LY_wx) * (w + LY_wx));
-
-    double n1 = c4;
-    double n2 = sqrt(u_sq + c2 * c2);
-    double n3 = sqrt(u_sq + c3 * c3);
-    double n4 = sqrt(v * v + c4 * c4);
-    double n5 = sqrt(v * v + c5 * c5);
-    double n6 = sqrt(v * v + c6 * c6);
+    const double c4 = std::sqrt(u * u + w * w);
 
     // Compute the angle of attack at the center of mass
-    states.alpha = (n1 <= 0.01f) ? 0.0f : atan2(u, -w);
+    states.alpha = (c4 <= 0.01) ? 0.0 : std::atan2(u, -w);
 
     // Compute the angle of attack of the upper wing
-    states.alpha_up = (n2 <= 0.01f) ? 0.0f : atan2(u, c2);
+    states.alpha_up = (std::hypot(v_up(0), v_up(2)) <= 0.01) ? 0.0 : std::atan2(v_up(0), -v_up(2));
 
     // Compute the angle of attack of the lower wing
-    states.alpha_lw = (n3 <= 0.01f) ? 0.0f : atan2(u, c3);
+    states.alpha_lw = (std::hypot(v_lw(0), v_lw(2)) <= 0.01) ? 0.0 : std::atan2(v_lw(0), -v_lw(2));
 
     // Compute the side slip angle at the center of mass
-    states.beta = (n4 <= 0.01f) ? 0.0f : atan2(v, c4);
-
-    // Compute the side slip angle for the left stabilizer
-    states.beta_lt = (n5 <= 0.01f) ? 0.0f : atan2(v, c5);
-
-    // Compute the side slip angle for the right stabilizer
-    states.beta_rt = (n6 <= 0.01f) ? 0.0f : atan2(v, c6);
+    states.beta = (std::sqrt(v * v + c4 * c4) <= 0.01) ? 0.0 : std::atan2(v, c4);
 
     // Compute the square of the norm of the velocity
-    states.v_norm_sq = u_sq + v_sq + w_sq;
+    states.v_norm_sq = u * u + v * v + w * w;
 
     return states;
 }
@@ -162,7 +137,7 @@ inline double compute_cl(double angle)
         {-15 * DEG2RAD,  -7 * DEG2RAD, Matrix<double, 3, 1>(-0.339043494,  0.073185027, 0.0)},
         { -7 * DEG2RAD,   7 * DEG2RAD, Matrix<double, 3, 1>( 0.0,          0.113305266, 0.0)},
         {  7 * DEG2RAD,  15 * DEG2RAD, Matrix<double, 3, 1>( 0.344930022,  0.073338904, 0.0)},
-        { 15 * DEG2RAD,  17 * DEG2RAD, Matrix<double, 3, 1>( 2.007250549, -0.39995604,  0.0)},
+        { 15 * DEG2RAD,  17 * DEG2RAD, Matrix<double, 3, 1>( 2.007250549, -0.039995604, 0.0)},
         { 17 * DEG2RAD,  27 * DEG2RAD, Matrix<double, 3, 1>( 4.98,        -0.378,       0.0087)},
         { 27 * DEG2RAD,  95 * DEG2RAD, Matrix<double, 3, 1>( 0.43,         0.0303,     -0.000382)},
         { 95 * DEG2RAD, 155 * DEG2RAD, Matrix<double, 3, 1>( 8.91,        -0.143,       0.000519)},
@@ -175,7 +150,8 @@ inline double compute_cl(double angle)
 
     for (const auto& entry : angle_coeff_map) {
         if (angle >= entry.min_angle && angle < entry.max_angle) {
-            return entry.coeffs(0) + entry.coeffs(1) * angle + entry.coeffs(2) * angle * angle;
+            const double deg = angle * RAD2DEG;   // polynomial coefficients are fitted in degrees
+            return entry.coeffs(0) + entry.coeffs(1) * deg + entry.coeffs(2) * deg * deg;
         }
     }
 
@@ -199,7 +175,9 @@ inline double compute_cd(double angle)
 
     for (const auto& entry : angle_coeff_map) {
         if (angle >= entry.min_angle && angle < entry.max_angle) {
-            return entry.coeffs(0) + entry.coeffs(1) * angle + entry.coeffs(2) * angle * angle;
+            const double deg = angle * RAD2DEG;   // polynomial coefficients are fitted in degrees
+            // Drag cannot be lower than its minimum value
+            return std::max(entry.coeffs(0) + entry.coeffs(1) * deg + entry.coeffs(2) * deg * deg, 0.004705434);
         }
     }
 
@@ -230,7 +208,8 @@ inline double compute_cm(double angle)
 
     for (const auto& entry : angle_coeff_map) {
         if (angle >= entry.min_angle && angle < entry.max_angle) {
-            return entry.coeffs(0) + entry.coeffs(1) * angle;
+            const double deg = angle * RAD2DEG;   // polynomial coefficients are fitted in degrees
+            return entry.coeffs(0) + entry.coeffs(1) * deg;
         }
     }
 
@@ -244,62 +223,47 @@ inline AeroCoeff compute_aero_coefficients(AeroStates states)
 
   coeff.Cl_up = compute_cl(states.alpha_up);
   coeff.Cl_lw = compute_cl(states.alpha_lw);
-  coeff.Cl_lt = compute_cl(states.beta_lt);
-  coeff.Cl_rt = compute_cl(states.beta_rt);
 
   coeff.Cd_up = compute_cd(states.alpha_up);
   coeff.Cd_lw = compute_cd(states.alpha_lw);
-  coeff.Cd_lt = compute_cd(states.beta_lt);
-  coeff.Cd_rt = compute_cd(states.beta_rt);
 
   coeff.Cm_up = compute_cm(states.alpha_up);
   coeff.Cm_lw = compute_cm(states.alpha_lw);
-  coeff.Cm_lt = compute_cm(states.beta_lt);
-  coeff.Cm_rt = compute_cm(states.beta_rt);
 
   return coeff;
 }
 
-// Incine function to comput the aerodynamic and moments for the QRBP
+// Inline function to compute the aerodynamic forces and moments for the QRBP (wings only, no stabilizers)
+//   R_J_I : rotation from the body frame J to the inertial frame I
+//   R_W_J : rotation from the wind frame W to the body frame J (aeroDCMQuadNED)
 inline AeroDynamicMembers compute_aero_forces_moments(AeroStates states, AeroCoeff coeff, Eigen::Matrix3d R_J_I, Eigen::Matrix3d R_W_J)
 {
   AeroDynamicMembers output;
 
-  // Cache the dynamic pressure of the wings and stabilizers
-  double dynamic_pressure_wings = DYN_PRESS_COEFF_W*states.v_norm_sq;
-  double dynamic_pressure_stabs = DYN_PRESS_COEFF_S*states.v_norm_sq;
+  // Cache the dynamic pressure of the wings
+  const double dynamic_pressure_wings = DYN_PRESS_COEFF_W * states.v_norm_sq;
 
-  // Compute the Aerodynamic forces
-  output.F_aero(0) =  -1*(dynamic_pressure_wings*(coeff.Cl_up + coeff.Cl_lw));
-  output.F_aero(1) = -1*(dynamic_pressure_wings*(coeff.Cd_up + coeff.Cd_lw)
-                      + dynamic_pressure_stabs*(coeff.Cd_lt  + coeff.Cd_rt));
-  output.F_aero(2) = -1*(dynamic_pressure_stabs*(coeff.Cl_lt + coeff.Cl_rt));
+  // Force of each wing in W: [drag; sideforce; lift]
+  const Eigen::Vector3d F_up_W(dynamic_pressure_wings * coeff.Cd_up, 0.0, dynamic_pressure_wings * coeff.Cl_up);
+  const Eigen::Vector3d F_lw_W(dynamic_pressure_wings * coeff.Cd_lw, 0.0, dynamic_pressure_wings * coeff.Cl_lw);
 
-  // Assign it to dynamic inversion
-  output.outer_loop_dynamic_inv << R_J_I * R_W_J * output.F_aero;
+  // Rotate into the body frame
+  const Eigen::Vector3d F_up_J = R_W_J * F_up_W;
+  const Eigen::Vector3d F_lw_J = R_W_J * F_lw_W;
 
-  // cache the cosine and the sine values of alpha and beta at C.O.M
-  double calpha = cos(states.alpha);
-  double salpha = sin(states.alpha);
-  double cbeta = cos(states.beta);
-  double sbeta = sin(states.beta);
+  // Total aerodynamic force in W and its dynamic inversion term in I
+  output.F_aero = F_up_W + F_lw_W;
+  output.outer_loop_dynamic_inv = R_J_I * (F_up_J + F_lw_J);
 
-  // Compute the Aerodynamic moments
-  output.M_aero(0) = dynamic_pressure_wings*CHORD_W*(coeff.Cm_lt + coeff.Cm_rt)
-                     - 2*LZ_S*(output.F_aero(1)*cbeta + output.F_aero(0)*sbeta);
-
-  output.M_aero(1) = dynamic_pressure_wings*CHORD_W*(coeff.Cm_lw + coeff.Cm_up)
-                     - 2*LZ_S*(output.F_aero(2)*calpha + output.F_aero(0)*cbeta*salpha
-                               - output.F_aero(1)*salpha*sbeta);
-
-  output.M_aero(2) = 0.0;
+  // Aerodynamic moment in J: wing forces about the aero centres + pitching moment of the wings
+  output.M_aero = R_UP.cross(F_up_J) + R_LW.cross(F_lw_J);
+  output.M_aero(1) += dynamic_pressure_wings * CHORD_W * (coeff.Cm_up + coeff.Cm_lw);
 
   // Assign it to the dynamic inversion
   output.inner_loop_dynamic_inv = output.M_aero;
 
   // Return the output 
   return output;
-
 }
 
 } // namespace _qrbp_

@@ -23,73 +23,74 @@
  **********************************************************************************************************************/
 
 /***********************************************************************************************************************
- * File:        PID_logger.hpp
+ * File:        MRAC_GEOMETRIC_2L_TD_logger.hpp
  * Author:      Giri Mugundan Kumar
- * Date:        June 26, 2024
+ * Date:        December 06, 2026
  * For info:    Andrea L'Afflitto 
  *              a.lafflitto@vt.edu
  * 
- * Description: logging for the PID controller. Inherits the Blackbox class 
- *              for logging and takes in the internal members for the PID.
+ * Description: logging for the MRAC with SO(3) inner-loop controller. 
+ *              Inherits the Blackbox class for logging and takes in the
+ *              internal members for the MRAC_GEOMETRIC_2L_TD.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
 
-/*
-________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___        
- _____/\\\\/\\\\_____/\\\///////\\\___\/\\\/////////\\\_\/\\\/////////\\\_       
-  ___/\\\//\////\\\__\/\\\_____\/\\\___\/\\\_______\/\\\_\/\\\_______\/\\\_      
-   __/\\\______\//\\\_\/\\\\\\\\\\\/____\/\\\\\\\\\\\\\\__\/\\\\\\\\\\\\\/__     
-    _\//\\\______/\\\__\/\\\//////\\\____\/\\\/////////\\\_\/\\\/////////____    
-     __\///\\\\/\\\\/___\/\\\____\//\\\___\/\\\_______\/\\\_\/\\\_____________   
-      ____\////\\\//_____\/\\\_____\//\\\__\/\\\_______\/\\\_\/\\\_____________  
-       _______\///\\\\\\__\/\\\______\//\\\_\/\\\\\\\\\\\\\/__\/\\\_____________ 
-        _________\//////___\///________\///__\/////////////____\///______________
+/*               _           _      _                      
+ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\ 
+$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
+$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
+$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
+$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
+$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
+\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
+ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
+     \___|                                           
 */
 
-#ifndef CONTROLLERS_PID_LOGGER_HPP_
-#define CONTROLLERS_PID_LOGGER_HPP_
+#ifndef CONTROLLERS_MRAC_GEOMETRIC_2L_TD_LOGGER_HPP_
+#define CONTROLLERS_MRAC_GEOMETRIC_2L_TD_LOGGER_HPP_
 
-#include "PID_members.hpp"            // Include for all the members of the PID class
-#include "flight_log.hpp"             // Include for the virtual class for logging
-#include "global_helpers.hpp"         // Include for the logging functionality
+#include "MRAC_GEOMETRIC_2L_TD_members.hpp"     // Include for all the members of the MRAC_GEOMETRIC_2L_TD class
+#include "flight_log.hpp"                    // Include for the virtual class for logging
+#include "global_helpers.hpp"                // Include for the logging functionality
 
 using namespace _flightstack_;
 
 using namespace _flight_log_;
 
-namespace _qrbp_{
-namespace _pid_{
+namespace _quadm_{
+namespace _mrac_geometric_2l_{
 
-class pid_logger : public blackbox
+class mrac_geometric_2l_logger : public blackbox
 {
-public:
-    // Constructor
-    pid_logger(controller_internal_members* cim, 
-               controller_integrated_state_members* csm,
-               Eigen::Vector<float, 8>* control_input,
-               const std::string & controller_log_dir_);
+    public:
+        // Constructor
+        mrac_geometric_2l_logger(controller_internal_members* cim, 
+                          controller_integrated_state_members* csm,
+                          Eigen::Vector<float, 8>* control_input,
+                          const std::string & controller_log_dir_);
 
-    // Implementing functions from blackbox
-    void logInitHeaders();
-    bool logInitLogging();
-    void logLogData();
+        // Implementing functions from blackbox
+        void logInitHeaders();
+        bool logInitLogging();
+        void logLogData();
 
-private:
-    // Pointers to store the address of internal members of the controller
-    controller_internal_members* CIM;   
+    private:
+        // Pointers to store the address of internal members of the controller
+        controller_internal_members* CIM;   
 
-    // Pointers to store the address of internal integrated state members of the controller
-    controller_integrated_state_members* CSM; 
+        // Pointers to store the address of internal integrated state members of the controller
+        controller_integrated_state_members* CSM; 
 
-    // Control input vector
-    Eigen::Vector<float, 8>* cntrl_input;
+        // Control input vector
+        Eigen::Vector<float, 8>* cntrl_input;
 
-    // Global Log directory
-    std::string flight_run_log_directory;
+        // Global Log directory
+        std::string flight_run_log_directory;
 };
 
-} // namespace _pid_
-} // namespace _qrbp_
+} // namespace _mrac_geometric_2l_
+} // namespace _quadm_
 
-#endif  // CONTROLLERS_PID_LOGGER_HPP_
+#endif  // CONTROLLERS_MRAC_GEOMETRIC_2L_TD_LOGGER_HPP_
