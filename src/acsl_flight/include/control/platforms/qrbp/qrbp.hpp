@@ -107,8 +107,8 @@ namespace _qrbp_{
     // [kg*m^2] inertia matrix of the vehicle system expressed in
     // Pixhawk coordinate system (FRD - x-Front, y-Right, z-Down), computed at the vehicle center of mass
     const Eigen::Matrix3d inertia_matrix_b = (Eigen::Matrix3d() << 
-                                                 0.02741269,  0.00000104, -0.00065038
-                                                 0.00000104,  0.01583236, -0.00000025
+                                                 0.02741269,  0.00000104, -0.00065038,
+                                                 0.00000104,  0.01583236, -0.00000025,
                                                 -0.00065038, -0.00000025,  0.02322746).finished();
 
     #endif
@@ -125,17 +125,16 @@ namespace _qrbp_{
     // Vehicle and Environment Defines
     inline constexpr double LX = 0.097509;                                        // dist to motor along x^J         [m]
     inline constexpr double LY = 0.110688;                                        // dist to motor along y^J         [m]
-    inline constexpr double LZ_S = 0.038779;                                      // dist to aero center of stabs    [m]
     inline constexpr double SPAN_W = 0.50;                                        // span of wings                   [m]
     inline constexpr double CHORD_W = 0.12;                                       // chord of wings                  [m]
-    inline constexpr double SPAN_S = 0.175;                                       // span of stabs                   [m]
-    inline constexpr double CHORD_S = 0.02;                                       // chord of stabs                  [m]
-    inline constexpr double PLANFORM_AREA_W = (2.0 * SPAN_W * CHORD_S);           // planform area of wings        [m^2]
-    inline constexpr double PLANFORM_AREA_S = (2.0 * SPAN_S * CHORD_S);           // planform area of stabs        [m^2]
+    inline constexpr double PLANFORM_AREA_W = (SPAN_W * CHORD_W);                 // planform area of one wing     [m^2]
     
     // Aerodynamic Dynamic Coefficient Defines
     inline constexpr double DYN_PRESS_COEFF_W = (0.5 * RHO_HAT * PLANFORM_AREA_W);     
-    inline constexpr double DYN_PRESS_COEFF_S = (0.5 * RHO_HAT * PLANFORM_AREA_S);
+
+    // Location of the aerodynamic centers of the wings with respect to the center of mass in J [m]
+    static inline const Eigen::Vector3d R_UP{ -0.0915686, 0.0, 0.0350554 };
+    static inline const Eigen::Vector3d R_LW{  0.1022314, 0.0, 0.0350554 };
 
     // Weight vector of the qrbp
     static inline const Eigen::Vector3d e3_basis = Eigen::Vector3d(0.0, 0.0, 1.0);

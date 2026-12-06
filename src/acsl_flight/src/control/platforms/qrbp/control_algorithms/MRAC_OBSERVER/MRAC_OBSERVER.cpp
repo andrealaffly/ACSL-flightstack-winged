@@ -358,9 +358,9 @@ void mrac_observer::compute_innner_loop_regressor()
     double wy = cim.omega_rot(1);
     double wz = cim.omega_rot(2);
 
-    cim.inner_loop_regressor << wx*wy,
-                                wz*wx,
-                                wy*wx,
+    cim.inner_loop_regressor << wy*wz,
+                                wx*wz,
+                                wx*wy,
                                 cim.aero.states.v_norm_sq,
                                 cim.aero.states.v_norm_sq*ca,
                                 cim.aero.states.v_norm_sq*sb,

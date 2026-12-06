@@ -23,73 +23,42 @@
  **********************************************************************************************************************/
 
 /***********************************************************************************************************************
- * File:        MRAC_PID_logger.cpp
+ * File:        MRAC_GEOMETRIC_X8_logger.cpp
  * Author:      Giri Mugundan Kumar
- * Date:        June 26, 2024
+ * Date:        December 06, 2026
  * For info:    Andrea L'Afflitto 
  *              a.lafflitto@vt.edu
  * 
- * Description: logging for the MRAC_PID controller. Inherits the Blackbox 
- *              class for logging and takes in the internal members for 
- *              MRAC_PID.
+ * Description: logging for the MRAC GEOMETRIC controller. Inherits the Blackbox class
+ *              for logging and takes in the internal members for the MRAC GEOMETRIC.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
 
-/*
-________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___        
- _____/\\\\/\\\\_____/\\\///////\\\___\/\\\/////////\\\_\/\\\/////////\\\_       
-  ___/\\\//\////\\\__\/\\\_____\/\\\___\/\\\_______\/\\\_\/\\\_______\/\\\_      
-   __/\\\______\//\\\_\/\\\\\\\\\\\/____\/\\\\\\\\\\\\\\__\/\\\\\\\\\\\\\/__     
-    _\//\\\______/\\\__\/\\\//////\\\____\/\\\/////////\\\_\/\\\/////////____    
-     __\///\\\\/\\\\/___\/\\\____\//\\\___\/\\\_______\/\\\_\/\\\_____________   
-      ____\////\\\//_____\/\\\_____\//\\\__\/\\\_______\/\\\_\/\\\_____________  
-       _______\///\\\\\\__\/\\\______\//\\\_\/\\\\\\\\\\\\\/__\/\\\_____________ 
-        _________\//////___\///________\///__\/////////////____\///______________
-*/
 
-#include <MRAC_PID_logger.hpp>
+#include "MRAC_GEOMETRIC_X8_logger.hpp"
 
-namespace _qrbp_{
-namespace _mrac_pid_{
+namespace _x8_{
+namespace _mrac_geometric_{
 
-mrac_pid_logger::mrac_pid_logger(controller_internal_members* cim, controller_integrated_state_members* csm, 
-                                 Eigen::Vector<float, 8>* control_input, const std::string & controller_log_dir_) : 
-                                 CIM(cim), CSM(csm), cntrl_input(control_input),
-                                 flight_run_log_directory(controller_log_dir_)
+mrac_geometric_logger::mrac_geometric_logger(controller_internal_members* cim, 
+                                             controller_integrated_state_members* csm, 
+                                             Eigen::Vector<float, 8>* control_input, 
+                                             const std::string & controller_log_dir_) : 
+                                            CIM(cim), CSM(csm), cntrl_input(control_input),
+                                            flight_run_log_directory(controller_log_dir_)
 {
     // Initilize the logging from blackbox class.
-    if(logInitLogging()) {FLIGHTSTACK_INFO("mrac pid Logger Created");};
+    if(logInitLogging()) {FLIGHTSTACK_INFO("x8 MRAC_GEOMETRIC Logger Created");};
 }
 
 // Implementing virtual functions from Blackbox
-void mrac_pid_logger::logInitHeaders() {
+void mrac_geometric_logger::logInitHeaders() {
     std::ostringstream oss;
 
     oss << ", "
         << "Controller Time [s], "
         << "Algorithm Execution Time [us], "
-        << "Mode [-], "
-        << "Switch button [-], "
-        << "Coefficient of Lift Upper wing [-], "
-        << "Coefficient of Lift Lower wing [-], "
-        << "Coefficient of Lift Left stabilizer [-], "
-        << "Coefficient of Lift Right stabilizer [-], "
-        << "Coefficient of Drag Upper wing [-], "
-        << "Coefficient of Drag Lower wing [-], "
-        << "Coefficient of Drag Left stabilizer [-], "
-        << "Coefficient of Drag Right stabilizer [-], "
-        << "Coefficient of Aero Moment Upper wing [-], "
-        << "Coefficient of Aero Moment Lower wing [-], "
-        << "Coefficient of Aero Moment Left stabilizer [-], "
-        << "Coefficient of Aero Moment Right stabilizer [-], "
-        << "Aero F_x in Quadcopter Frame [N], "
-        << "Aero F_y in Quadcopter Frame [N], "
-        << "Aero F_z in Quadcopter Frame [N], "
-        << "Aero Moment_x in Chosen Frame [Nm], "
-        << "Aero Moment_y in Chosen Frame [Nm], "
-        << "Aero Moment_z in Chosen Frame [Nm], "
-        << "Squared Norm of Velocity [-], "
         << "Position x [m], "
         << "Position y [m], "
         << "Position z [m], "
@@ -102,7 +71,7 @@ void mrac_pid_logger::logInitHeaders() {
         << "Reference Velocity x [m/s], "
         << "Reference Velocity y [m/s], "
         << "Reference Velocity z [m/s], "
-        << "Reference Acceleration x [m/s^2], "
+		<< "Reference Acceleration x [m/s^2], "
         << "Reference Acceleration y [m/s^2], "
         << "Reference Acceleration z [m/s^2], "
         << "User Position x [m], "
@@ -114,7 +83,7 @@ void mrac_pid_logger::logInitHeaders() {
         << "User Acceleration x [m/s^2], "
         << "User Acceleration y [m/s^2], "
         << "User Acceleration z [m/s^2], "
-        << "Error in x [m], "
+		<< "Error in x [m], "
         << "Error in y [m], "
         << "Error in z [m], "
         << "Error in vx [m/s], "
@@ -138,60 +107,45 @@ void mrac_pid_logger::logInitHeaders() {
         << "mu_adaptive x [N], "
         << "mu_adaptive y [N], "
         << "mu_adaptive z [N], "
-        << "mu in Body x [N], "
-        << "mu in Body y [N], "
-        << "mu in Body z [N], "
-        << "Desired Phi [rad], "
-        << "Desired Theta [rad], "
-        << "Desired Psi [rad], "
-        << "Desired Phi Rate [rad/s], "
-        << "Desired Theta Rate [rad/s], "
-        << "Desired Psi Rate [rad/s], "
-        << "Phi in Use [rad], "
-        << "Theta in Use [rad], "
-        << "Psi in Use [rad], "
-        << "Phi Quadcopter [rad], "
-        << "Theta Quadcopter [rad], "
-        << "Psi Quadcopter [rad], "
-        << "Phi Biplane [rad], "
-        << "Theta Biplane [rad], "
-        << "Psi Biplane [rad], "
-        << "Phi Rate in use [rad/s], "
-        << "Theta Rate in use [rad/s], "
-        << "Psi Rate in use [rad/s], "
-        << "Error in Phi [rad], "
-        << "Error in Theta [rad], "
-        << "Error in Psi [rad], "
-        << "Integral Error in Phi [rad], "
-        << "Integral Error in Theta [rad], "
-        << "Integral Error in Psi [rad], "
-        << "Error in Phi Rate [rad/s], "
-        << "Error in Theta Rate [rad/s], "
-        << "Error in Psi Rate [rad/s], "
-        << "Omega Cmd x [-], "
-        << "Omega Cmd y [-], "
-        << "Omega Cmd z [-], "
-        << "Reference Error in omega x [rad/s], "
-        << "Reference Error in omega y [rad/s], "
-        << "Reference Error in omega z [rad/s], "
-        << "Integral Reference Error in omega x [rad/s], "
-        << "Integral Reference Error in omega y [rad/s], "
-        << "Integral Reference Error in omega z [rad/s], "
-        << "Reference omega x [rad/s], "
-        << "Reference omega y [rad/s], "
-        << "Reference omega z [rad/s], "
-        << "Referemce angular acceleration x [rad/s^2], "
-        << "Referemce angular acceleration y [rad/s^2], "
-        << "Referemce angular acceleration z [rad/s^2], "
-        << "omega x [rad/s], "
-        << "omega y [rad/s], "
-        << "omega z [rad/s], "
-        << "tau_baseline x [Nm], "
-        << "tau_baseline y [Nm], "
-        << "tau_baseline z [Nm], "
-        << "tau_adaptive x [Nm], "
-        << "tau_adaptive y [Nm], "
-        << "tau_adaptive z [Nm], "
+        << "mu_I x [N], "
+        << "mu_I y [N], "
+        << "mu_I z [N], "
+        << "Desired w_x [rad/s], "
+        << "Desired w_y [rad/s], "
+        << "Desired w_z [rad/s], "
+        << "Desired w_x_dot [rad/s^2], "
+        << "Desired w_y_dot [rad/s^2], "
+        << "Desired w_z_dot [rad/s^2], "
+        << "w_x [rad/s], "
+        << "w_y [rad/s], "
+        << "w_z [rad/s], "
+        << "Command w_x [rad/s], "
+        << "Command w_y [rad/s], "
+        << "Command w_z [rad/s], "
+        << "Reference w_x [rad/s], "
+        << "Reference w_y [rad/s], "
+        << "Reference w_z [rad/s], "
+        << "Reference alpha_x [rad/s^2], "
+        << "Reference alpha_y [rad/s^2], "
+        << "Reference alpha_z [rad/s^2], "
+        << "Reference error in w_x [rad/s], "
+        << "Reference error in w_y [rad/s], "
+        << "Reference error in w_z [rad/s], "
+        << "Xi_e x [-], "
+        << "Xi_e y [-], "
+        << "Xi_e z [-], "
+        << "Error in w_x [rad/s], "
+        << "Error in w_y [rad/s], "
+        << "Error in w_z [rad/s], "
+        << "Integral reference error in w_x [rad/s], "
+        << "Integral reference error in w_y [rad/s], "
+        << "Integral reference error in w_z [rad/s], "
+        << "Tau x baseline [Nm], "
+        << "Tau y baseline [Nm], "
+        << "Tau z baseline [Nm], "
+        << "Tau x adaptive [Nm], "
+        << "Tau y adaptive [Nm], "
+        << "Tau z adaptive [Nm], "
         << "Control input 1 [N], "
         << "Control input 2 [N], "
         << "Control input 3 [N], "
@@ -200,24 +154,47 @@ void mrac_pid_logger::logInitHeaders() {
         << "Thrust Motor 2 [N], "
         << "Thrust Motor 3 [N], "
         << "Thrust Motor 4 [N], "
+        << "Thrust Motor 5 [N], "
+        << "Thrust Motor 6 [N], "
+        << "Thrust Motor 7 [N], "
+        << "Thrust Motor 8 [N], "
         << "Normalized Thrust 1 [-], "
         << "Normalized Thrust 2 [-], "
         << "Normalized Thrust 3 [-], "
         << "Normalized Thrust 4 [-], "
-        << "error in Omega x [rad/s], "
-        << "error in Omega y [rad/s], "
-        << "error in Omega z [rad/s], "
+        << "Normalized Thrust 5 [-], "
+        << "Normalized Thrust 6 [-], "
+        << "Normalized Thrust 7 [-], "
+        << "Normalized Thrust 8 [-], "
+        << "dead_zone_value_translational [-], "
+        << "dead_zone_value_rotational [-], "
+        << "proj_op_activated_K_hat_x_translational [-], "
+        << "proj_op_activated_K_hat_r_translational [-], "
+        << "proj_op_activated_Theta_hat_translational [-], "
+        << "proj_op_activated_K_hat_x_rotational [-], "
+        << "proj_op_activated_K_hat_r_rotational [-], "
+        << "proj_op_activated_Theta_hat_rotational [-], "
         ;     
 
+        // Use the helper function to create the header for the matrix data
+        generateMatrixHeaders(oss, "R_d", CIM->R_d, "[-]");
+        generateMatrixHeaders(oss, "R_d_dot", CIM->R_d_dot, "[-]" );
+        generateMatrixHeaders(oss, "R_ji", CIM->Rji, "[-]");
+        generateMatrixHeaders(oss, "K_hat_x_translational", CSM->K_hat_x_tran, "[-]");
+        generateMatrixHeaders(oss, "K_hat_r_translational", CSM->K_hat_r_tran, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_translational", CSM->Theta_hat_tran, "[-]");
+        generateMatrixHeaders(oss, "K_hat_x_rotational", CSM->K_hat_x_rot, "[-]");
+        generateMatrixHeaders(oss, "K_hat_r_rotational", CSM->K_hat_r_rot, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_rotational", CSM->Theta_hat_rot, "[-]"); 
 
     BOOST_LOG(logger_logdata) << oss.str();
 }
 
 // Implementing virtual functions from Blackbox
-bool mrac_pid_logger::logInitLogging() {
+bool mrac_geometric_logger::logInitLogging() {
     try {
         // Create the directory path for the controller specific flight run logs
-        std::string flight_run_controller_specific_directory = flight_run_log_directory + "/" + "MRAC_PID";
+        std::string flight_run_controller_specific_directory = flight_run_log_directory + "/" + "MRAC_GEOMETRIC";
 
         // Check if the directory exits, and create it if it doesn't
         if (!std::filesystem::exists(flight_run_controller_specific_directory))
@@ -286,9 +263,9 @@ bool mrac_pid_logger::logInitLogging() {
         }
 
         // Copy the gains parameters over
-        std::string gains_source_file = "./src/acsl_flight/params/control_algorithms/qrbp/MRAC_PID/gains_MRAC_PID.json";
+        std::string gains_source_file = "./src/acsl_flight/params/control_algorithms/x8/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json";
         std::stringstream gains_target_ss;
-        gains_target_ss << flight_run_controller_specific_parameter_directory << "/gains_MRAC_PID.json" ;
+        gains_target_ss << flight_run_controller_specific_parameter_directory << "/gains_MRAC_GEOMETRIC.json" ;
         std::string gains_target_file = gains_target_ss.str();
 
         if (!std::filesystem::exists(gains_source_file)) {
@@ -306,40 +283,19 @@ bool mrac_pid_logger::logInitLogging() {
         FLIGHTSTACK_ERROR("Filesystem error:", e.what());
     } catch (const std::exception& e) {
         FLIGHTSTACK_ERROR("Exeption:", e.what());
-    } 
+    }
 
     return false; // IF there are errors
 }
 
 // Implementing virtual functions from Blackbox
-void mrac_pid_logger::logLogData() {
+void mrac_geometric_logger::logLogData() {
     // Log the data
     std::ostringstream oss;
 
     oss << ", "
         << CIM->t << ", "
         << CIM->alg_duration << ", "
-        << is_biplane << ", "
-        << momentary_button << ", "
-        << CIM->aero.coeff.Cl_up << ", "
-        << CIM->aero.coeff.Cl_lw << ", "
-        << CIM->aero.coeff.Cl_lt << ", "
-        << CIM->aero.coeff.Cl_rt << ", "
-        << CIM->aero.coeff.Cd_up << ", "
-        << CIM->aero.coeff.Cd_lw << ", "
-        << CIM->aero.coeff.Cd_lt << ", "
-        << CIM->aero.coeff.Cd_rt << ", "
-        << CIM->aero.coeff.Cm_up << ", "
-        << CIM->aero.coeff.Cm_lw << ", "
-        << CIM->aero.coeff.Cm_lt << ", "
-        << CIM->aero.coeff.Cm_rt << ", "
-        << CIM->aero.dyn.outer_loop_dynamic_inv(0) << ", "
-        << CIM->aero.dyn.outer_loop_dynamic_inv(1) << ", "
-        << CIM->aero.dyn.outer_loop_dynamic_inv(2) << ", "
-        << CIM->aero.dyn.inner_loop_dynamic_inv(0) << ", "
-        << CIM->aero.dyn.inner_loop_dynamic_inv(1) << ", "
-        << CIM->aero.dyn.inner_loop_dynamic_inv(2) << ", "
-        << CIM->aero.states.v_norm_sq << ", "
         << CIM->x_tran(0) << ", "
         << CIM->x_tran(1) << ", "
         << CIM->x_tran(2) << ", "
@@ -388,54 +344,39 @@ void mrac_pid_logger::logLogData() {
         << CIM->mu_tran_adaptive(0) << ", "
         << CIM->mu_tran_adaptive(1) << ", "
         << CIM->mu_tran_adaptive(2) << ", "
-        << CIM->mu_tran_J(0) << ", "
-        << CIM->mu_tran_J(1) << ", "
-        << CIM->mu_tran_J(2) << ", "
-        << CIM->eta_rot_d(0) << ", "
-        << CIM->eta_rot_d(1) << ", "
-        << CIM->eta_rot_d(2) << ", "
-        << CIM->eta_rot_rate_d(0) << ", "
-        << CIM->eta_rot_rate_d(1) << ", "
-        << CIM->eta_rot_rate_d(2) << ", "
-        << CIM->eta_rot(0) << ", "
-        << CIM->eta_rot(1) << ", "
-        << CIM->eta_rot(2) << ", "
-        << CIM->eta_rot_q(0) << ", "
-        << CIM->eta_rot_q(1) << ", "
-        << CIM->eta_rot_q(2) << ", "
-        << CIM->eta_rot_b(0) << ", "
-        << CIM->eta_rot_b(1) << ", "
-        << CIM->eta_rot_b(2) << ", "
-        << CIM->eta_rot_rate(0) << ", "
-        << CIM->eta_rot_rate(1) << ", "
-        << CIM->eta_rot_rate(2) << ", "
-        << CIM->e_eta(0) << ", "
-        << CIM->e_eta(1) << ", "
-        << CIM->e_eta(2) << ", "
-        << CSM->e_eta_I(0) << ", "
-        << CSM->e_eta_I(1) << ", "
-        << CSM->e_eta_I(2) << ", "
-        << CIM->e_eta_rate(0) << ", "
-        << CIM->e_eta_rate(1) << ", "
-        << CIM->e_eta_rate(2) << ", "
-        << CIM->omega_cmd_rot(0) << ", "
-        << CIM->omega_cmd_rot(1) << ", "
-        << CIM->omega_cmd_rot(2) << ", "
+        << CIM->mu_tran_I(0) << ", "
+        << CIM->mu_tran_I(1) << ", "
+        << CIM->mu_tran_I(2) << ", "
+        << CIM->omega_d(0) << ", "
+        << CIM->omega_d(1) << ", "
+        << CIM->omega_d(2) << ", "
+        << CIM->alpha_d(0) << ", "
+        << CIM->alpha_d(1) << ", "
+        << CIM->alpha_d(2) << ", "
+        << CIM->omega(0) << ", "
+        << CIM->omega(1) << ", "
+        << CIM->omega(2) << ", "
+        << CIM->omega_cmd(0) << ", "
+        << CIM->omega_cmd(1) << ", "
+        << CIM->omega_cmd(2) << ", "
+        << CSM->omega_ref(0) << ", "
+        << CSM->omega_ref(1) << ", "
+        << CSM->omega_ref(2) << ", "
+        << CIM->omega_ref_dot(0) << ", "
+        << CIM->omega_ref_dot(1) << ", "
+        << CIM->omega_ref_dot(2) << ", "
         << CIM->e_omega_ref(0) << ", "
         << CIM->e_omega_ref(1) << ", "
         << CIM->e_omega_ref(2) << ", "
+        << CIM->Xi_e(0) << ", "
+        << CIM->Xi_e(1) << ", "
+        << CIM->Xi_e(2) << ", "
+        << CIM->omega_e(0) << ", "
+        << CIM->omega_e(1) << ", "
+        << CIM->omega_e(2) << ", "
         << CSM->e_omega_ref_I(0) << ", "
         << CSM->e_omega_ref_I(1) << ", "
         << CSM->e_omega_ref_I(2) << ", "
-        << CSM->omega_ref_rot(0) << ", "
-        << CSM->omega_ref_rot(1) << ", "
-        << CSM->omega_ref_rot(2) << ", "
-        << CIM->omega_ref_dot_rot(0) << ", "
-        << CIM->omega_ref_dot_rot(1) << ", "
-        << CIM->omega_ref_dot_rot(2) << ", "
-        << CIM->omega_rot(0) << ", "
-        << CIM->omega_rot(1) << ", "
-        << CIM->omega_rot(2) << ", "
         << CIM->tau_rot_baseline(0) << ", "
         << CIM->tau_rot_baseline(1) << ", "
         << CIM->tau_rot_baseline(2) << ", "
@@ -446,21 +387,45 @@ void mrac_pid_logger::logLogData() {
         << CIM->u(1) << ", "
         << CIM->u(2) << ", "
         << CIM->u(3) << ", "
-        << CIM->Thrust(0) << ", "
-        << CIM->Thrust(1) << ", "
-        << CIM->Thrust(2) << ", "
-        << CIM->Thrust(3) << ", "
+        << CIM->Sat_Thrust(0) << ", "
+        << CIM->Sat_Thrust(1) << ", "
+        << CIM->Sat_Thrust(2) << ", "
+        << CIM->Sat_Thrust(3) << ", "
+        << CIM->Sat_Thrust(4) << ", "
+        << CIM->Sat_Thrust(5) << ", "
+        << CIM->Sat_Thrust(6) << ", "
+        << CIM->Sat_Thrust(7) << ", "
         << (*cntrl_input)(0) << ", "
         << (*cntrl_input)(1) << ", "
         << (*cntrl_input)(2) << ", "
         << (*cntrl_input)(3) << ", "
-        << CIM->e_omega(0) << ", "
-        << CIM->e_omega(1) << ", "
-        << CIM->e_omega(2) << ", "
+        << (*cntrl_input)(4) << ", "
+        << (*cntrl_input)(5) << ", "
+        << (*cntrl_input)(6) << ", "
+        << (*cntrl_input)(7) << ", "
+        << CIM->dead_zone_value_translational << ", "
+        << CIM->dead_zone_value_rotational << ", "
+        << CIM->proj_op_activated_K_hat_x_translational << ", "
+        << CIM->proj_op_activated_K_hat_r_translational << ", "
+        << CIM->proj_op_activated_Theta_hat_translational << ", "
+        << CIM->proj_op_activated_K_hat_x_rotational << ", "
+        << CIM->proj_op_activated_K_hat_r_rotational << ", "
+        << CIM->proj_op_activated_Theta_hat_rotational << ", "
         ;
+
+        // User helper functions to output the matrix data
+        appendEigenData(oss, CIM->R_d);
+        appendEigenData(oss, CIM->R_d_dot);
+        appendEigenData(oss, CIM->Rji);
+        appendEigenData(oss, CSM->K_hat_x_tran);
+        appendEigenData(oss, CSM->K_hat_r_tran);
+        appendEigenData(oss, CSM->Theta_hat_tran);
+        appendEigenData(oss, CSM->K_hat_x_rot);
+        appendEigenData(oss, CSM->K_hat_r_rot);
+        appendEigenData(oss, CSM->Theta_hat_rot);
 
     BOOST_LOG(logger_logdata) << oss.str();
 }
 
-} // namespace _mrac_pid_
-} // namespace _qrbp_
+} // namespace _mrac_geometric_
+} // namespace _x8_  

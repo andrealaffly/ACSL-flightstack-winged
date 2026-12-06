@@ -79,7 +79,24 @@ inline auto AdaptiveLawDeadZoneEMod(const Der1& Gamma,
   auto eTPB_norm = eTPB.norm();
 
   // Compute the adaptive laws
-  auto K_hat_dot = Gamma * dead_zone_value * ( pi_vec * eTPB - sigma_gain * eTPB_norm * K_hat_state);
+  auto K_hat_dot = Gamma * dead_zone_value * ( pi_vec * eTPB + sigma_gain * eTPB_norm * K_hat_state);
+
+  // Return the derivative of the adaptive gain
+  return K_hat_dot;
+}
+
+// Robust MRAC - Adaptive law formula equipped with only the dead-zone modification (no e-modification) for a
+// parametrization that is rotated by a direction cosine matrix R, i.e. the uncertainty is R * Lambda^T * pi_vec.
+// For reference: E. Lavretsky, K. Wise, "Robust and Adaptive Control", Springer 2013, Sec. 11.2.1
+template <typename Der1, typename Der2, typename Der3, typename Der4>
+inline auto AdaptiveLawDCMDeadZone(const Der1& Gamma,
+                                   const double dead_zone_value,
+                                   const Der2& pi_vec,
+                                   const Der3& eTPB,
+                                   const Der4& R) 
+{
+  // Compute the adaptive laws
+  auto K_hat_dot = Gamma * dead_zone_value * (pi_vec * eTPB * R);
 
   // Return the derivative of the adaptive gain
   return K_hat_dot;

@@ -90,16 +90,20 @@ include_directories(${Boost_INCLUDE_DIRS}
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/                  
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/aerodynamics/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/PID/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_PID/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/PID_OMEGA/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/PID/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC_HYBRID/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/x8/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/
                   )
 
 # add source files
@@ -120,16 +124,14 @@ set(SOURCES
   src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp
   src/lockstep_trajectory/lockstep_trajectory.cpp
   src/lockstep/lockstep_node.cpp
-  src/control/platforms/qrbp/control_algorithms/PID/PID.cpp
-  src/control/platforms/qrbp/control_algorithms/PID/PID_logger.cpp
   src/control/platforms/qrbp/control_algorithms/PID_OMEGA/PID_OMEGA.cpp
   src/control/platforms/qrbp/control_algorithms/PID_OMEGA/PID_OMEGA_logger.cpp
   src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
   src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp
   src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp
   src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER_logger.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_PID/MRAC_PID.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_PID/MRAC_PID_logger.cpp
+  src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC.cpp
+  src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_logger.cpp
   src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp
   src/control/platforms/quadm/control_algorithms/PID/PID_TD_logger.cpp
   src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp
@@ -138,6 +140,14 @@ set(SOURCES
   src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD_logger.cpp
   src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp
   src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD_logger.cpp
+  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/MRAC_GEOMETRIC_2L_TD.cpp
+  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/MRAC_GEOMETRIC_2L_TD_logger.cpp
+  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/MRAC_GEOMETRIC_NA_EBCI_TD.cpp
+  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/MRAC_GEOMETRIC_NA_EBCI_TD_logger.cpp
+  src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp
+  src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_logger.cpp
+  src/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_X8.cpp
+  src/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_X8_logger.cpp
 )
 
 # add executable

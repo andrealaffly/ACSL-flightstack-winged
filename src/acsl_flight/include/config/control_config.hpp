@@ -48,6 +48,7 @@
 // Define named constants for controller types
 #define __QRBP__ 1
 #define __QUADM__ 2
+#define __X8__    3
 
 /*********************************************************************************************************************
   CONTROLLER selection
@@ -55,13 +56,15 @@
 */
 // Define named constants for controller types
 #define __PID__            1
-#define __MRAC_PID__       2
 #define __PID_OMEGA__      3
 #define __MRAC_OMEGA__     4
 #define __MRAC_OBSERVER__  6
 #define __MRAC_GEOMETRIC__ 7
 #define __NMPC__           8
 #define __NMPC_HYBRID__    9
+#define __MRAC_GEOMETRIC_2L__       10
+#define __MRAC_GEOMETRIC_NA_EBCI__  11
+#define __BACKSTEPPING_GEOMETRIC__  12
 
 // SELECT here the PLATFORM you are using ---------------------------------------------------------------------------
 #define SELECTED_PLATFORM __QUADM__
@@ -79,26 +82,13 @@
     // Define the platform of choice for sending to the mocap file.
     // This directory name should be used in the logger for all your controllers! - DO NOT FORGET
     // SIMULATION LOCKSTEP: must also match the platform key in the simulator's sim-config.yaml (handshake check).
-    constexpr const char* platform_of_choice = "qrbp"; 
+    constexpr const char* platform_of_choice = "qrbp";
+
+    // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
+    inline constexpr int motors_in_use = 4;
 
     // Define ControlType based on SELECTED_CONTROLLER using type aliasing
-    #if SELECTED_CONTROLLER == __PID__ 
-
-        #include "PID.hpp"
-        // Remember the class name you used in control_algorithms
-        using _picked_controller_ = _qrbp_::_pid_::pid;    
-        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
-        constexpr const char* controller_of_choice = "pid";
-        
-    #elif  SELECTED_CONTROLLER == __MRAC_PID__ 
-
-        #include "MRAC_PID.hpp"
-        // Remember the class name you used in control_algorithms
-        using _picked_controller_ = _qrbp_::_mrac_pid_::mrac_pid;    
-        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
-        constexpr const char* controller_of_choice = "mrac_pid";
-
-    #elif SELECTED_CONTROLLER == __PID_OMEGA__
+    #if SELECTED_CONTROLLER == __PID_OMEGA__
 
         #include "PID_OMEGA.hpp"
         // Remember the class name you used in control_algorithms
@@ -121,7 +111,15 @@
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_observer";
 
-    #else 
+    #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC__
+
+        #include "MRAC_GEOMETRIC.hpp"
+        // Remember the class name you used in control_algorithms
+        using _picked_controller_ = _qrbp_::_mrac_geometric_::mrac_geometric;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "mrac_geometric";
+
+    #else
 
         #error "ERROR: Unsupported controller type selected"
 
@@ -133,6 +131,9 @@
     // This directory name should be used in the logger for all your controllers! - DO NOT FORGET
     // SIMULATION LOCKSTEP: must also match the platform key in the simulator's sim-config.yaml (handshake check).
     constexpr const char* platform_of_choice = "quadm";
+
+    // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
+    inline constexpr int motors_in_use = 4;
 
     // Define ControlType based on SELECTED_CONTROLLER using type aliasing
     #if SELECTED_CONTROLLER == __PID__ 
@@ -150,6 +151,30 @@
         using _picked_controller_ = _quadm_::_mrac_geometric_::mrac_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric";
+
+    #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC_2L__
+
+        #include "MRAC_GEOMETRIC_2L_TD.hpp"
+        // Remember the class name you used in control_algoritms
+        using _picked_controller_ = _quadm_::_mrac_geometric_2l_::mrac_geometric_2l;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "mrac_geometric_2l";
+
+    #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC_NA_EBCI__
+
+        #include "MRAC_GEOMETRIC_NA_EBCI_TD.hpp"
+        // Remember the class name you used in control_algoritms
+        using _picked_controller_ = _quadm_::_mrac_geometric_na_ebci_::mrac_geometric_na_ebci;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "mrac_geometric_na_ebci";
+
+    #elif SELECTED_CONTROLLER == __BACKSTEPPING_GEOMETRIC__
+
+        #include "BACKSTEPPING_GEOMETRIC_TD.hpp"
+        // Remember the class name you used in control_algoritms
+        using _picked_controller_ = _quadm_::_backstepping_geometric_::backstepping_geometric;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "backstepping_geometric";
 
     #elif SELECTED_CONTROLLER == __NMPC__
 
@@ -173,7 +198,32 @@
 
     #endif
 
-#else 
+#elif SELECTED_PLATFORM == __X8__
+
+    // Define the platform of choice for sending to the mocap file.
+    // This directory name should be used in the logger for all your controllers! - DO NOT FORGET
+    // SIMULATION LOCKSTEP: must also match the platform key in the simulator's sim-config.yaml (handshake check).
+    constexpr const char* platform_of_choice = "x8";
+
+    // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
+    inline constexpr int motors_in_use = 8;
+
+    // Define ControlType based on SELECTED_CONTROLLER using type aliasing
+    #if SELECTED_CONTROLLER == __MRAC_GEOMETRIC__
+
+        #include "MRAC_GEOMETRIC_X8.hpp"
+        // Remember the class name you used in control_algoritms
+        using _picked_controller_ = _x8_::_mrac_geometric_::mrac_geometric;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "mrac_geometric";
+
+    #else
+
+        #error "ERROR: Unsupported controller type selected"
+
+    #endif
+
+#else
 
     #error "ERROR: Platform not defined"
 
