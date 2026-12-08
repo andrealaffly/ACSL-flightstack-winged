@@ -29,83 +29,84 @@
  * For info:    Andrea L'Afflitto 
  *              a.lafflitto@vt.edu
  * 
- * Description: Getter and setter functions for the vehicle class object.
+ * Description: Lock-free state sample and control-time accessors for the vehicle class object.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
 
 #include "vehicle_class.hpp"
 
-// Getter and setter functions for Pixhawk timestamp
-uint64_t vehicle_states::get_pixhawktime() const { return pixtime.load(std::memory_order_acquire); }
-void vehicle_states::set_pixhawktime(uint64_t value) { pixtime.store(value, std::memory_order_release); }
+// Write one complete state sample (odometry thread only)
+void vehicle_states::set_state(const vehicle_state_struct& state)
+{
+    // Mark the write as in progress (odd counter) before touching any field
+    const uint64_t sequence = state_sequence.load(std::memory_order_relaxed);
+    state_sequence.store(sequence + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+
+    // Store all the fields
+    pixtime.store(state.pixhawktime, std::memory_order_relaxed);
+    x.store(state.x, std::memory_order_relaxed);
+    y.store(state.y, std::memory_order_relaxed);
+    z.store(state.z, std::memory_order_relaxed);
+    q0.store(state.q0, std::memory_order_relaxed);
+    q1.store(state.q1, std::memory_order_relaxed);
+    q2.store(state.q2, std::memory_order_relaxed);
+    q3.store(state.q3, std::memory_order_relaxed);
+    vx.store(state.vx, std::memory_order_relaxed);
+    vy.store(state.vy, std::memory_order_relaxed);
+    vz.store(state.vz, std::memory_order_relaxed);
+    rollspeed.store(state.rollspeed, std::memory_order_relaxed);
+    pitchspeed.store(state.pitchspeed, std::memory_order_relaxed);
+    yawspeed.store(state.yawspeed, std::memory_order_relaxed);
+    roll.store(state.roll, std::memory_order_relaxed);
+    pitch.store(state.pitch, std::memory_order_relaxed);
+    yaw.store(state.yaw, std::memory_order_relaxed);
+
+    // Mark the write as complete (even counter); readers that see this value also see all the fields above
+    state_sequence.store(sequence + 2, std::memory_order_release);
+}
+
+// Read one complete state sample (any thread)
+vehicle_state_struct vehicle_states::get_state() const
+{
+    vehicle_state_struct state;
+    uint64_t sequence_before;
+    uint64_t sequence_after;
+
+    do
+    {
+        // Counter before reading. Odd means a write is in progress and the read is repeated.
+        sequence_before = state_sequence.load(std::memory_order_acquire);
+
+        // Read all the fields
+        state.pixhawktime = pixtime.load(std::memory_order_relaxed);
+        state.x = x.load(std::memory_order_relaxed);
+        state.y = y.load(std::memory_order_relaxed);
+        state.z = z.load(std::memory_order_relaxed);
+        state.q0 = q0.load(std::memory_order_relaxed);
+        state.q1 = q1.load(std::memory_order_relaxed);
+        state.q2 = q2.load(std::memory_order_relaxed);
+        state.q3 = q3.load(std::memory_order_relaxed);
+        state.vx = vx.load(std::memory_order_relaxed);
+        state.vy = vy.load(std::memory_order_relaxed);
+        state.vz = vz.load(std::memory_order_relaxed);
+        state.rollspeed = rollspeed.load(std::memory_order_relaxed);
+        state.pitchspeed = pitchspeed.load(std::memory_order_relaxed);
+        state.yawspeed = yawspeed.load(std::memory_order_relaxed);
+        state.roll = roll.load(std::memory_order_relaxed);
+        state.pitch = pitch.load(std::memory_order_relaxed);
+        state.yaw = yaw.load(std::memory_order_relaxed);
+
+        // Counter after reading. If it changed, a write overlapped this read and it is repeated.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        sequence_after = state_sequence.load(std::memory_order_relaxed);
+    }
+    while ((sequence_before & 1U) != 0U || sequence_before != sequence_after);
+
+    return state;
+}
 
 // Getter and setter functions for control Node time
 double vehicle_states::get_controltime() const { return control_time.load(std::memory_order_acquire); }
 void vehicle_states::set_controltime(double value) { control_time.store(value, std::memory_order_release); }
-
-// Getter and setter functions for x
-double vehicle_states::get_x() const { return x.load(std::memory_order_acquire); }
-void vehicle_states::set_x(double value) { x.store(value, std::memory_order_release); }
-
-// Getter and setter functions for y
-double vehicle_states::get_y() const { return y.load(std::memory_order_acquire); }
-void vehicle_states::set_y(double value) { y.store(value, std::memory_order_release); }
-
-// Getter and setter functions for z
-double vehicle_states::get_z() const { return z.load(std::memory_order_acquire); }
-void vehicle_states::set_z(double value) { z.store(value, std::memory_order_release); }
-
-// Getter and setter functions for q0
-double vehicle_states::get_q0() const { return q0.load(std::memory_order_acquire); }
-void vehicle_states::set_q0(double value) { q0.store(value, std::memory_order_release); }
-
-// Getter and setter functions for q1
-double vehicle_states::get_q1() const { return q1.load(std::memory_order_acquire); }
-void vehicle_states::set_q1(double value) { q1.store(value, std::memory_order_release); }
-
-// Getter and setter functions for q2
-double vehicle_states::get_q2() const { return q2.load(std::memory_order_acquire); }
-void vehicle_states::set_q2(double value) { q2.store(value, std::memory_order_release); }
-
-// Getter and setter functions for q3
-double vehicle_states::get_q3() const { return q3.load(std::memory_order_acquire); }
-void vehicle_states::set_q3(double value) { q3.store(value, std::memory_order_release); }
-
-// Getter and setter functions for vx
-double vehicle_states::get_vx() const { return vx.load(std::memory_order_acquire); }
-void vehicle_states::set_vx(double value) { vx.store(value, std::memory_order_release); }
-
-// Getter and setter functions for vy
-double vehicle_states::get_vy() const { return vy.load(std::memory_order_acquire); }
-void vehicle_states::set_vy(double value) { vy.store(value, std::memory_order_release); }
-
-// Getter and setter functions for vz
-double vehicle_states::get_vz() const { return vz.load(std::memory_order_acquire); }
-void vehicle_states::set_vz(double value) { vz.store(value, std::memory_order_release); }
-
-// Getter and setter functions for rollspeed
-double vehicle_states::get_rollspeed() const { return rollspeed.load(std::memory_order_acquire); }
-void vehicle_states::set_rollspeed(double value) { rollspeed.store(value, std::memory_order_release); }
-
-// Getter and setter functions for pitchspeed
-double vehicle_states::get_pitchspeed() const { return pitchspeed.load(std::memory_order_acquire); }
-void vehicle_states::set_pitchspeed(double value) { pitchspeed.store(value, std::memory_order_release); }
-
-// Getter and setter functions for yawspeed
-double vehicle_states::get_yawspeed() const { return yawspeed.load(std::memory_order_acquire); }
-void vehicle_states::set_yawspeed(double value) { yawspeed.store(value, std::memory_order_release); }
-
-// Getter and setter function for roll
-double vehicle_states::get_roll() const { return roll.load(std::memory_order_acquire); }
-void vehicle_states::set_roll(double value) { roll.store(value, std::memory_order_release); }
-
-// Getter and setter function for pitch
-double vehicle_states::get_pitch() const { return pitch.load(std::memory_order_acquire); }
-void vehicle_states::set_pitch(double value) { pitch.store(value, std::memory_order_release); }
-
-// Getter and setter function for yaw
-double vehicle_states::get_yaw() const { return yaw.load(std::memory_order_acquire); }
-void vehicle_states::set_yaw(double value) { yaw.store(value, std::memory_order_release); }
-
-

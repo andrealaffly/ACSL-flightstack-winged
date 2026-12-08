@@ -246,7 +246,7 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 				"/fmu/in/vehicle_visual_odometry", qos_settings);
 	
 	// Setup the pipeline for the T265 ----------------------------------
-	rs2::config cfg_t265;																				// Setup the configuration for the camera
+	rs2::config cfg_t265;			// Setup the configuration for the camera
 
 	// Try configuring the camera
 	try
@@ -283,7 +283,7 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 		auto callback_set = set_callback();
 
 		if (callback_set) {
-    // If the callback was successfully set, log the success message
+    	// If the callback was successfully set, log the success message
 				RCLCPP_INFO(this->get_logger(), "CALLBACK FOR T265 SETUP");
 		} else {
 				// If the callback setup failed, log an error and throw an exception
@@ -523,7 +523,7 @@ void VioT265Node::process_and_publish(const rs2::pose_frame & pose)
 	// \brief: https://github.com/hpaul360/mocap_to_px4/blob/main/mocap_to_px4/converter_member_function.py
 	// Pacakge the data to be sent out 
 	out.timestamp = 0;        // Timestamp is automatically set inside PX4
-  out.timestamp_sample = 0; // Timestamp is automatically set inside PX4
+  	out.timestamp_sample = 0; // Timestamp is automatically set inside PX4
 
 	// Position frame is set to NED in the code block above 
 	out.position[0] = (float) vio_im.x;
@@ -545,21 +545,21 @@ void VioT265Node::process_and_publish(const rs2::pose_frame & pose)
 	out.velocity_frame = VELOCITY_FRAME_NED;
 
 	// Angular speed is passed on in VIO. We need to pass the velocites to EKF2 in the FRD Body-Fixed
-  // Frame. We have the code with VIO unlike vicon so we fuse the data.
-  out.angular_velocity[0] = (float) vio_im.rollspeed;
-  out.angular_velocity[1] = (float) vio_im.pitchspeed;
-  out.angular_velocity[2] = (float) vio_im.yawspeed;
+	// Frame. We have the code with VIO unlike vicon so we fuse the data.
+	out.angular_velocity[0] = (float) vio_im.rollspeed;
+	out.angular_velocity[1] = (float) vio_im.pitchspeed;
+	out.angular_velocity[2] = (float) vio_im.yawspeed;
 
 	// Other Parameters
 	out.position_variance = {0,0,0};
-  out.orientation_variance = {0,0,0};
-  out.velocity_variance = {0,0,0};
+	out.orientation_variance = {0,0,0};
+	out.velocity_variance = {0,0,0};
 
 	// Publish the message
 	vio_publisher_->publish(out);
 
 	// Log the data
-  logLogData();
+  	logLogData();
 }
 
 }	// namespace _vio_

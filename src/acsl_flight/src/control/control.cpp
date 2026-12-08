@@ -319,23 +319,26 @@ namespace _control_
     void controlNode::compute_and_publish_control()
     {
         // Update the states and trajectories and compute some matrices.
+        // Read one complete state sample so all inputs come from the same odometry message
+        const vehicle_state_struct state = vehicle_ptr->get_state();
+
         controller_.update(vehicle_ptr->get_controltime(),
-                           vehicle_ptr->get_x(),
-                           vehicle_ptr->get_y(),
-                           vehicle_ptr->get_z(),
-                           vehicle_ptr->get_vx(),
-                           vehicle_ptr->get_vy(),
-                           vehicle_ptr->get_vz(),
-                           vehicle_ptr->get_q0(),
-                           vehicle_ptr->get_q1(),
-                           vehicle_ptr->get_q2(),
-                           vehicle_ptr->get_q3(),
-                           vehicle_ptr->get_roll(),
-                           vehicle_ptr->get_pitch(),
-                           vehicle_ptr->get_yaw(),
-                           vehicle_ptr->get_rollspeed(),
-                           vehicle_ptr->get_pitchspeed(),
-                           vehicle_ptr->get_yawspeed());
+                           state.x,
+                           state.y,
+                           state.z,
+                           state.vx,
+                           state.vy,
+                           state.vz,
+                           state.q0,
+                           state.q1,
+                           state.q2,
+                           state.q3,
+                           state.roll,
+                           state.pitch,
+                           state.yaw,
+                           state.rollspeed,
+                           state.pitchspeed,
+                           state.yawspeed);
 
         // Process the dynamics and do the integration.
         controller_.run(get_rk4_timestep());
