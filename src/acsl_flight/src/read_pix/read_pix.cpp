@@ -176,8 +176,13 @@ namespace _read_pix_
             // Load in the quaternion reading from the pixhawk
             quaternion_pix = Quaterniond(msg->q[0], msg->q[1], msg->q[2], msg->q[3]);
 
-            // Zero the quaternion in yaw by post-multiplying with inverse of yaw quaternion
-            zeroed_quaternion = quaternion_pix*stateMachine.corrections.yaw_quaternion.inverse();
+            // Remove the initial heading by pre-multiplying with the inverse of the yaw quaternion.
+            // The heading is a rotation about the inertial z axis, so it multiplies from the left.
+            zeroed_quaternion = stateMachine.corrections.yaw_quaternion.inverse() * quaternion_pix;
+
+            // Express the velocity in the same heading-zeroed frame as the attitude
+            const Vector3d velocity_zeroed = stateMachine.corrections.yaw_quaternion.inverse()
+                                          * Vector3d(msg->velocity[0], msg->velocity[1], msg->velocity[2]);
 
             // Convert the zerod quaternion to euler
             EulerRPY = quaternionToEulerAnglesRPY(zeroed_quaternion.w(),
@@ -191,19 +196,19 @@ namespace _read_pix_
             vehicle_ptr->set_x(0.0);                                      // We zero in the position in x 
             vehicle_ptr->set_y(0.0);                                      // We zero in the position in y
             vehicle_ptr->set_z(0.0);                                      // We zero in the position in z
-            vehicle_ptr->set_vx(0.0);                                     // We zero in the velocity in x
-            vehicle_ptr->set_vy(0.0);                                     // We zero in the velocity in y
-            vehicle_ptr->set_vz(0.0);                                     // We zero in the velocity in z
+            vehicle_ptr->set_vx(velocity_zeroed(0));                       // Velocity in the heading-zeroed frame
+            vehicle_ptr->set_vy(velocity_zeroed(1));
+            vehicle_ptr->set_vz(velocity_zeroed(2));
             vehicle_ptr->set_q0(zeroed_quaternion.w());                   // We zero in the yaw of the quaternion
             vehicle_ptr->set_q1(zeroed_quaternion.x());                   // We zero in the yaw of the quaternion
             vehicle_ptr->set_q2(zeroed_quaternion.y());                   // We zero in the yaw of the quaternion
             vehicle_ptr->set_q3(zeroed_quaternion.z());                   // We zero in the yaw of the quaternion
-            vehicle_ptr->set_rollspeed(0.0);                              // We zero in the rollspeed
-            vehicle_ptr->set_pitchspeed(0.0);                             // We zero in the pitchspeed
-            vehicle_ptr->set_yawspeed(0.0);                               // We zero in the yawspeed
-            vehicle_ptr->set_roll(EulerRPY[0]);                           // We still pass the roll onto the state
-            vehicle_ptr->set_pitch(EulerRPY[1]);                          // We still pass the pitch onto the state
-            vehicle_ptr->set_yaw(0.0);                                    // We zero in the heading. 
+            vehicle_ptr->set_rollspeed(msg->angular_velocity[0]);         // Body rates are not affected by the heading
+            vehicle_ptr->set_pitchspeed(msg->angular_velocity[1]);
+            vehicle_ptr->set_yawspeed(msg->angular_velocity[2]);
+            vehicle_ptr->set_roll(EulerRPY[0]);
+            vehicle_ptr->set_pitch(EulerRPY[1]);
+            vehicle_ptr->set_yaw(EulerRPY[2]);                            // Zero at the captured heading
         }
 
         // STATE 2 : Collecting correction data for only position and not yaw -------------------------------------------------------------------------
@@ -232,16 +237,16 @@ namespace _read_pix_
             vehicle_ptr->set_x(0.0);                                      // We zero in the position in x 
             vehicle_ptr->set_y(0.0);                                      // We zero in the position in y
             vehicle_ptr->set_z(0.0);                                      // We zero in the position in z
-            vehicle_ptr->set_vx(0.0);                                     // We zero in the velocity in x
-            vehicle_ptr->set_vy(0.0);                                     // We zero in the velocity in y
-            vehicle_ptr->set_vz(0.0);                                     // We zero in the velocity in z
+            vehicle_ptr->set_vx(msg->velocity[0]);
+            vehicle_ptr->set_vy(msg->velocity[1]);
+            vehicle_ptr->set_vz(msg->velocity[2]);
             vehicle_ptr->set_q0(quaternion_pix.w());                      // We pass on the orientation data
             vehicle_ptr->set_q1(quaternion_pix.x());                      // We pass on the orientation data
             vehicle_ptr->set_q2(quaternion_pix.y());                      // We pass on the orientation data
             vehicle_ptr->set_q3(quaternion_pix.z());                      // We pass on the orientation data
-            vehicle_ptr->set_rollspeed(0.0);                              // We zero in the rollspeed
-            vehicle_ptr->set_pitchspeed(0.0);                             // We zero in the pitchspeed
-            vehicle_ptr->set_yawspeed(0.0);                               // We zero in the yawspeed
+            vehicle_ptr->set_rollspeed(msg->angular_velocity[0]);
+            vehicle_ptr->set_pitchspeed(msg->angular_velocity[1]);
+            vehicle_ptr->set_yawspeed(msg->angular_velocity[2]);
             vehicle_ptr->set_roll(EulerRPY[0]);                           // We still pass the roll onto the state
             vehicle_ptr->set_pitch(EulerRPY[1]);                          // We still pass the pitch onto the state
             vehicle_ptr->set_yaw(EulerRPY[2]);                            // We still pass the yaw onto the state 
@@ -258,9 +263,17 @@ namespace _read_pix_
                                          msg->q[2],
                                          msg->q[3]);
 
-            // Zero the quaternion in yaw by post-multiplying with inverse of yaw quaternion
-            zeroed_quaternion = quaternion_pix*stateMachine.corrections.yaw_quaternion.inverse();
-            
+            // Remove the initial heading by pre-multiplying with the inverse of the yaw quaternion.
+            // The heading is a rotation about the inertial z axis, so it multiplies from the left.
+            zeroed_quaternion = stateMachine.corrections.yaw_quaternion.inverse() * quaternion_pix;
+
+            // Express the position offset and the velocity in the same heading-zeroed frame as the attitude
+            const Vector3d position_zeroed = stateMachine.corrections.yaw_quaternion.inverse()
+                                          * Vector3d(msg->position[0] - stateMachine.corrections.x,
+                                                     msg->position[1] - stateMachine.corrections.y,
+                                                     msg->position[2] - stateMachine.corrections.z);
+            const Vector3d velocity_zeroed = stateMachine.corrections.yaw_quaternion.inverse()
+                                          * Vector3d(msg->velocity[0], msg->velocity[1], msg->velocity[2]);
             // Convert quaternions to euler
             EulerRPY = quaternionToEulerAnglesRPY(zeroed_quaternion.w(),
                                                   zeroed_quaternion.x(),
@@ -270,12 +283,12 @@ namespace _read_pix_
             // ------------------------------------------------------------- > Set Values < --
             // Modify the data in the vehicle object in flight_bride atomically
             vehicle_ptr->set_pixhawktime(msg->timestamp);
-            vehicle_ptr->set_x(msg->position[0]  - stateMachine.corrections.x); // We zero in the position in x 
-            vehicle_ptr->set_y(msg->position[1]  - stateMachine.corrections.y); // We zero in the position in y
-            vehicle_ptr->set_z(msg->position[2]  - stateMachine.corrections.z); // We zero in the position in z
-            vehicle_ptr->set_vx(msg->velocity[0]);
-            vehicle_ptr->set_vy(msg->velocity[1]);
-            vehicle_ptr->set_vz(msg->velocity[2]);
+            vehicle_ptr->set_x(position_zeroed(0));                              // Position relative to the initial position,
+            vehicle_ptr->set_y(position_zeroed(1));                              // in the heading-zeroed frame
+            vehicle_ptr->set_z(position_zeroed(2));
+            vehicle_ptr->set_vx(velocity_zeroed(0));                             // Velocity in the heading-zeroed frame
+            vehicle_ptr->set_vy(velocity_zeroed(1));
+            vehicle_ptr->set_vz(velocity_zeroed(2));
             vehicle_ptr->set_q0(zeroed_quaternion.w());                         // We zero in the yaw of the quaternion
             vehicle_ptr->set_q1(zeroed_quaternion.x());                         // We zero in the yaw of the quaternion
             vehicle_ptr->set_q2(zeroed_quaternion.y());                         // We zero in the yaw of the quaternion
