@@ -217,10 +217,8 @@ void mrac_observer::update(double time,
 	cim.omega_rot << w_x, w_y, w_z;
 
 	// Assign the quaternions
-	cim.q.w() = q0;
-	cim.q.z() = q1;
-	cim.q.y() = q2;
-	cim.q.z() = q3;
+    // Eigen's constructor takes (w, x, y, z); q0 is the scalar part
+    cim.q = Eigen::Quaterniond(q0, q1, q2, q3);  
 
 	// 2. Get the reference trajectory ---------------------------------------------
 	ud.updateUserDefinedTrajectory(time);
