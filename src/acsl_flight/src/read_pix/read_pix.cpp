@@ -140,8 +140,50 @@ namespace _read_pix_
     /***********************************************************************************************/
     /*                                  CALLBACK FUNCTION                                          */
     /***********************************************************************************************/
+    // Check that the position, velocity, attitude and angular velocity are finite.
+    // PX4 publishes NaN for fields it has no valid estimate for.
+    bool read_odometryNode::isOdometryFinite(const px4_msgs::msg::VehicleOdometry& msg)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!std::isfinite(msg.position[i]) || !std::isfinite(msg.velocity[i]) ||
+                !std::isfinite(msg.angular_velocity[i]))
+            {
+                return false;
+            }
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!std::isfinite(msg.q[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void read_odometryNode::odometry_callback_(const px4_msgs::msg::VehicleOdometry::UniquePtr msg)
     {
+        // Skip samples with NaN or Inf. The vehicle state keeps the last valid sample, so an invalid
+        // estimate never reaches the controller.
+        if (!isOdometryFinite(*msg))
+        {
+            FLIGHTSTACK_WARNING_THROTTLE(MsgSource::PIXHAWK, 1000,
+                                         "Odometry sample with NaN/Inf skipped; keeping the last valid state.");
+            return;
+        }
+
+        // Report EKF2 estimator resets. A reset can make the position or heading jump relative to the zero
+        // reference. The flight stack keeps flying; the message explains the jump in the logs.
+        if (reset_counter_received && msg->reset_counter != last_reset_counter)
+        {
+            FLIGHTSTACK_WARNING(MsgSource::PIXHAWK, "EKF2 estimator reset ( reset_counter",
+                                static_cast<unsigned>(last_reset_counter), "->",
+                                static_cast<unsigned>(msg->reset_counter), "): position or heading may jump.");
+        }
+        last_reset_counter = msg->reset_counter;
+        reset_counter_received = true;
+
         // NOTE:
         // If using mocap or VIO, we perform zeroing of the yaw (heading).
         // However, if the system is using RTK for inertial positioning, 
