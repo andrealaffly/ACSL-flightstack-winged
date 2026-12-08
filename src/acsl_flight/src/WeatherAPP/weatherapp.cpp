@@ -123,9 +123,9 @@ bool WeatherUdpReceiverNode::logInitLogging() {
       // Return true if all successful
       return true;    
   } catch (const std::filesystem::filesystem_error& e) {
-      FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+      FLIGHTSTACK_FATAL(MsgSource::WEATHER, "Filesystem error:", e.what());
   } catch (const std::exception& e) {
-      FLIGHTSTACK_ERROR("Exception: ", e.what());
+      FLIGHTSTACK_FATAL(MsgSource::WEATHER, "Exception: ", e.what());
   }
 
   return false; // IF there are errors
@@ -161,7 +161,7 @@ WeatherUdpReceiverNode::WeatherUdpReceiverNode(
   flight_run_log_directory(global_log_dir)
 {
   // Initialize the logging
-  if(logInitLogging()) {FLIGHTSTACK_INFO("Weather Logger Created");};
+  if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::WEATHER, "Weather Logger Created");};
 
   // Get the parameters
   get_params();  
@@ -174,8 +174,8 @@ void WeatherUdpReceiverNode::get_params()
 
   w_port = WEATHER_PORT;
 
-  RCLCPP_INFO(get_logger(), "ip: %s", w_ip.c_str());
-  RCLCPP_INFO(get_logger(), "port: %i", w_port);
+  FLIGHTSTACK_INFO(MsgSource::WEATHER, "ip:", w_ip);
+  FLIGHTSTACK_INFO(MsgSource::WEATHER, "port:", w_port);
 }
 
 /// \brief Destructor - required to manage owned IoContext
@@ -183,7 +183,7 @@ WeatherUdpReceiverNode::~WeatherUdpReceiverNode()
 {
   if (w_owned_ctx) {
     w_owned_ctx->waitForExit();
-    FLIGHTSTACK_INFO("Closed Mocap Thread");
+    FLIGHTSTACK_INFO(MsgSource::WEATHER, "Closed Mocap Thread");
   }
 }
 
@@ -195,7 +195,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_configure(const lc::State & state
 
   // Check if w_udp_driver is not null
   if (w_udp_driver) {
-    RCLCPP_INFO(get_logger(), "UDP driver is initialized.");
+    FLIGHTSTACK_INFO(MsgSource::WEATHER, "UDP driver is initialized.");
   }
 
   try {
@@ -206,13 +206,11 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_configure(const lc::State & state
     w_udp_driver->receiver()->asyncReceive(
       std::bind(&WeatherUdpReceiverNode::receiver_callback, this, std::placeholders::_1));
   } catch (const std::exception & ex) {
-    RCLCPP_ERROR(
-      get_logger(), "Error creating UDP receiver: %s:%i - %s",
-      w_ip.c_str(), w_port, ex.what());
+    FLIGHTSTACK_ERROR(MsgSource::WEATHER, "Error creating UDP receiver:", w_ip + ":" + std::to_string(w_port), "-", ex.what());
     return LNI::CallbackReturn::FAILURE;
   }
 
-  RCLCPP_DEBUG(get_logger(), "UDP receiver successfully configured.");
+  FLIGHTSTACK_DEBUG(MsgSource::WEATHER, "UDP receiver successfully configured.");
 
   return LNI::CallbackReturn::SUCCESS;
 }
@@ -222,7 +220,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_configure(const lc::State & state
 LNI::CallbackReturn WeatherUdpReceiverNode::on_activate(const lc::State & state)
 {
   (void)state;
-  RCLCPP_DEBUG(get_logger(), "UDP receiver activated.");
+  FLIGHTSTACK_DEBUG(MsgSource::WEATHER, "UDP receiver activated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -232,7 +230,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_activate(const lc::State & state)
 LNI::CallbackReturn WeatherUdpReceiverNode::on_deactivate(const lc::State & state)
 {
   (void)state;
-  RCLCPP_DEBUG(get_logger(), "UDP receiver deactivated.");
+  FLIGHTSTACK_DEBUG(MsgSource::WEATHER, "UDP receiver deactivated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -243,7 +241,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_cleanup(const lc::State & state)
 {
   (void)state;
   w_udp_driver->receiver()->close();
-  RCLCPP_DEBUG(get_logger(), "UDP receiver cleaned up.");
+  FLIGHTSTACK_DEBUG(MsgSource::WEATHER, "UDP receiver cleaned up.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -252,7 +250,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_cleanup(const lc::State & state)
 LNI::CallbackReturn WeatherUdpReceiverNode::on_shutdown(const lc::State & state)
 {
   (void)state;
-  RCLCPP_DEBUG(get_logger(), "UDP receiver shutting down.");
+  FLIGHTSTACK_DEBUG(MsgSource::WEATHER, "UDP receiver shutting down.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -260,7 +258,7 @@ LNI::CallbackReturn WeatherUdpReceiverNode::on_shutdown(const lc::State & state)
 void WeatherUdpReceiverNode::debugWeatherData2screen()
 {
   // Output the parsed data
-  FLIGHTSTACK_INFO("Time: ", w_im.control_time);
+  FLIGHTSTACK_INFO(MsgSource::WEATHER, "Time: ", w_im.control_time);
   std::cout <<  "Pressure: " << w_im.pressure << std::endl;
   std::cout << "Temperature: " << w_im.temperature << std::endl;
   std::cout << "Wind Speed: " << w_im.windspeed << std::endl;
@@ -278,7 +276,7 @@ void WeatherUdpReceiverNode::receiver_callback(const std::vector<uint8_t> & buff
 
   // Check if the message format is valid and pick accordingly
   if (buffer_str.size() < 2 || buffer_str[0] != 'W' || buffer_str[1] != ',') {
-      FLIGHTSTACK_ERROR("Invalid message format!");
+      FLIGHTSTACK_FATAL(MsgSource::WEATHER, "Invalid message format!");
       return; // Exit the function or handle the error accordingly
   }
 

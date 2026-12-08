@@ -35,7 +35,7 @@
  **********************************************************************************************************************/
 
 #include "flight_main.hpp"
-#include "global_helpers.hpp"
+#include "message_helpers.hpp"
 #include "global_config.hpp"   // Include for SIMULATION_LOCKSTEP
 
 using namespace _flight_bridge_;
@@ -67,7 +67,7 @@ int main(int argc, char * argv[])
     #endif
 
     // Initialize ROS2
-    FLIGHTSTACK_INFO("Initializing ROS2");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Initializing ROS2");
     rclcpp::init(argc, argv);    
 
     // Initialize flight_bridge

@@ -141,9 +141,9 @@ bool VioT265Node::logInitLogging() {
 		// Return true if all successful
 		return true;
 	} catch (const std::filesystem::filesystem_error& e) {
-			FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+			FLIGHTSTACK_FATAL(MsgSource::VIO, "Filesystem error:", e.what());
 	} catch (const std::exception& e) {
-			FLIGHTSTACK_ERROR("Exeption: ", e.what());
+			FLIGHTSTACK_FATAL(MsgSource::VIO, "Exeption: ", e.what());
 	}
 
 	return false; // IF there are errors
@@ -191,7 +191,7 @@ VioT265Node::VioT265Node(vehicle_states* d, const std::string & global_log_dir)
 	flight_run_log_directory(global_log_dir)
 {
 	// Initialize the logging
-	if(logInitLogging()) {RCLCPP_INFO(this->get_logger(), "VIO LOGGER CREATED");};	
+	if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::VIO, "VIO LOGGER CREATED");};	
 }
 
 /// \brief Get the parameters for the serial number of the T265 in use
@@ -214,19 +214,19 @@ VioT265Node::~VioT265Node()
 			pipeline.stop();				// Stop the pipline and release the resources
 
 			// Inform that the device piepline is setup
-			RCLCPP_INFO(this->get_logger(), "STOPPED T265 PIPELINE - %s", return_serial());
+			FLIGHTSTACK_INFO(MsgSource::VIO, "STOPPED T265 PIPELINE -", return_serial());
 	}
 	catch (const rs2::error& e)
 	{
 			// Catch RealSense-specific errors
-			RCLCPP_ERROR(this->get_logger(), "Failed to configure T265: %s", e.what());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred in function: %s", e.get_failed_function().c_str());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred with arguments: %s", e.get_failed_args().c_str());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Failed to configure T265:", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred in function:", e.get_failed_function());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred with arguments:", e.get_failed_args());
 	}
 	catch (const std::exception& e)
 	{
 			// Catch other exceptions
-			RCLCPP_ERROR(this->get_logger(), "An unexpected error occurred: %s", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "An unexpected error occurred:", e.what());
 	}
 }
 
@@ -256,14 +256,14 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 		cfg_t265.disable_stream(RS2_STREAM_FISHEYE, CAMERA_ONE);		// Disable the fisheye stream	1
 		cfg_t265.disable_stream(RS2_STREAM_FISHEYE, CAMERA_TWO);		// Disable the fisheye stream 2
 
-		RCLCPP_INFO(this->get_logger(), "CONFIGURED DEVICE - %s", return_serial());
+		FLIGHTSTACK_INFO(MsgSource::VIO, "CONFIGURED DEVICE -", return_serial());
 	}
 	catch (const rs2::error& e)
 	{
 			// Catch RealSense-specific errors
-			RCLCPP_ERROR(this->get_logger(), "Failed to configure T265: %s", e.what());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred in function: %s", e.get_failed_function().c_str());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred with arguments: %s", e.get_failed_args().c_str());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Failed to configure T265:", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred in function:", e.get_failed_function());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred with arguments:", e.get_failed_args());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -271,7 +271,7 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 	catch (const std::exception& e)
 	{
 			// Catch other exceptions
-			RCLCPP_ERROR(this->get_logger(), "An unexpected error occurred: %s", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "An unexpected error occurred:", e.what());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -284,19 +284,19 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 
 		if (callback_set) {
     	// If the callback was successfully set, log the success message
-				RCLCPP_INFO(this->get_logger(), "CALLBACK FOR T265 SETUP");
+				FLIGHTSTACK_INFO(MsgSource::VIO, "CALLBACK FOR T265 SETUP");
 		} else {
 				// If the callback setup failed, log an error and throw an exception
-				RCLCPP_ERROR(this->get_logger(), "CALLBACK FOR T265 FAILED");
+				FLIGHTSTACK_ERROR(MsgSource::VIO, "CALLBACK FOR T265 FAILED");
 				throw std::runtime_error("Callback setup failed.");
 		}
 	}
 	catch (const rs2::error& e)
 	{
 			// Catch RealSense-specific errors
-			RCLCPP_ERROR(this->get_logger(), "Failed to configure T265: %s", e.what());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred in function: %s", e.get_failed_function().c_str());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred with arguments: %s", e.get_failed_args().c_str());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Failed to configure T265:", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred in function:", e.get_failed_function());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred with arguments:", e.get_failed_args());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -304,7 +304,7 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 	catch (const std::exception& e)
 	{
 			// Catch other exceptions
-			RCLCPP_ERROR(this->get_logger(), "An unexpected error occurred: %s", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "An unexpected error occurred:", e.what());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -317,13 +317,13 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 		profiles = pipeline.start(cfg_t265, callback);														// Start the pipeline
 
 		// Inform that the device piepline is setup
-		RCLCPP_INFO(this->get_logger(), "STARTED T265 PIPELINE - %s", return_serial());
+		FLIGHTSTACK_INFO(MsgSource::VIO, "STARTED T265 PIPELINE -", return_serial());
 
 		// Get the streams
 		for (auto p : profiles.get_streams()) 
 		{
 			// Inform the streams that are available in the pipeline
-			RCLCPP_INFO(this->get_logger(), "STREAMING T265 - [%s]", p.stream_name().c_str());
+			FLIGHTSTACK_INFO(MsgSource::VIO, "STREAMING T265 - [" + p.stream_name() + "]");
 		}
 
 		// Return success for the node
@@ -332,9 +332,9 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 	catch (const rs2::error& e)
 	{
 			// Catch RealSense-specific errors
-			RCLCPP_ERROR(this->get_logger(), "Failed to configure T265: %s", e.what());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred in function: %s", e.get_failed_function().c_str());
-			RCLCPP_ERROR(this->get_logger(), "Error occurred with arguments: %s", e.get_failed_args().c_str());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Failed to configure T265:", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred in function:", e.get_failed_function());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "Error occurred with arguments:", e.get_failed_args());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -342,7 +342,7 @@ LNI::CallbackReturn VioT265Node::on_configure(const lc::State & state)
 	catch (const std::exception& e)
 	{
 			// Catch other exceptions
-			RCLCPP_ERROR(this->get_logger(), "An unexpected error occurred: %s", e.what());
+			FLIGHTSTACK_ERROR(MsgSource::VIO, "An unexpected error occurred:", e.what());
 
 			// Return error
 			return LNI::CallbackReturn::ERROR;
@@ -355,7 +355,7 @@ LNI::CallbackReturn VioT265Node::on_activate(const lc::State & state)
 {
   (void)state;
   vio_publisher_->on_activate();
-  RCLCPP_DEBUG(this->get_logger(), "VIO node activated.");
+  FLIGHTSTACK_DEBUG(MsgSource::VIO, "VIO node activated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -366,7 +366,7 @@ LNI::CallbackReturn VioT265Node::on_deactivate(const lc::State & state)
 {
   (void)state;
   vio_publisher_->on_deactivate();
-  RCLCPP_DEBUG(this->get_logger(), "VIO node deactivated.");
+  FLIGHTSTACK_DEBUG(MsgSource::VIO, "VIO node deactivated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -377,7 +377,7 @@ LNI::CallbackReturn VioT265Node::on_cleanup(const lc::State & state)
 {
   (void)state;	
   vio_publisher_.reset();
-  RCLCPP_DEBUG(this->get_logger(), "VIO node cleaned up.");
+  FLIGHTSTACK_DEBUG(MsgSource::VIO, "VIO node cleaned up.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -386,7 +386,7 @@ LNI::CallbackReturn VioT265Node::on_cleanup(const lc::State & state)
 LNI::CallbackReturn VioT265Node::on_shutdown(const lc::State & state)
 {
   (void)state;
-  RCLCPP_DEBUG(this->get_logger(), "VIO node shutting down.");
+  FLIGHTSTACK_DEBUG(MsgSource::VIO, "VIO node shutting down.");
 	return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -416,7 +416,7 @@ bool VioT265Node::set_callback()
     }
     catch(const std::exception& e)
     {
-        FLIGHTSTACK_ERROR("Error settup up callback:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::VIO, "Error settup up callback:", e.what());
         return false;  // Return false if an exception occurs
     }
 }

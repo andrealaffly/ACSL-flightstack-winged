@@ -15,7 +15,7 @@
 #
 # Requirements:
 #   - The flightstack must be built with  #define SIMULATION_LOCKSTEP 1  in
-#     src/acsl_flight/include/utils/flightstack_helpers/global_helpers.hpp
+#     src/acsl_flight/include/config/global_config.hpp
 #   - Make it executable once:  chmod +x utils/start_lockstep.sh
 # =============================================================================
 

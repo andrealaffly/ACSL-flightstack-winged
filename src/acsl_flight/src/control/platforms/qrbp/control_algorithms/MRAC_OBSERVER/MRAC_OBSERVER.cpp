@@ -511,7 +511,7 @@ void mrac_observer::compute_u1_eta_d()
 		cim.eta_rot(1) = cim.eta_rot_d(1);
 		cim.eta_rot(2) = cim.eta_rot_d(2);
 
-		FLIGHTSTACK_INFO_STREAM("SPOOFING ORIENTATION");
+		FLIGHTSTACK_WARNING_THROTTLE(MsgSource::CONTROL, 1000, "SPOOFING ORIENTATION");
 	}
 
 	// Compute the internal state for angular rates
@@ -678,7 +678,7 @@ void mrac_observer::compute_normalized_thrusts()
 // Function to print to terminal during runtime
 void mrac_observer::debug2terminal()
 {
-	// FLIGHTSTACK_INFO_STREAM_NO_TAG("Execution Time:", cim.alg_duration); 	
+	// FLIGHTSTACK_INFO_THROTTLE(MsgSource::CONTROL, 1000, "Execution Time:", cim.alg_duration); 	
 }
 
 // Function that is called in control.cpp

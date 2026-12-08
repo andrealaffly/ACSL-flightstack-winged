@@ -1384,7 +1384,7 @@ Mat6 nmpc_hybrid::compute_lqr_terminal_cost(const Mat6& A, const Mat6x3& B, cons
         P = P_next;
     }
 
-    FLIGHTSTACK_INFO("NMPC HYBRID LQR TERMINAL COST DID NOT FULLY CONVERGE");
+    FLIGHTSTACK_INFO(MsgSource::CONTROL, "NMPC HYBRID LQR TERMINAL COST DID NOT FULLY CONVERGE");
     return P;
 }
 

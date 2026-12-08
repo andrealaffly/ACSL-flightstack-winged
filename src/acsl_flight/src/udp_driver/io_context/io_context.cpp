@@ -54,6 +54,7 @@
  **********************************************************************************************************************/
 
 #include "io_context.hpp"
+#include "message_helpers.hpp"     // Include for the flightstack messages
 
 
 namespace _drivers_
@@ -83,13 +84,11 @@ IoContext::IoContext(size_t threads_count, int cpu)
     }
 
     if (cpu >= 0) {
-        RCLCPP_INFO_STREAM(
-            rclcpp::get_logger("IoContext::IoContext"),
-            "Thread(s) Created: " << serviceThreadCount() << ". Pinned to CPU: " << cpu);
+        _flightstack_::FLIGHTSTACK_INFO(_flightstack_::MsgSource::UDP,
+            "Thread(s) Created: " + std::to_string(serviceThreadCount()) + ". Pinned to CPU:", cpu);
     } else {
-        RCLCPP_INFO_STREAM(
-            rclcpp::get_logger("IoContext::IoContext"),
-            "Thread(s) Created: " << serviceThreadCount() << ". No CPU pinning.");
+        _flightstack_::FLIGHTSTACK_INFO(_flightstack_::MsgSource::UDP,
+            "Thread(s) Created: " + std::to_string(serviceThreadCount()) + ". No CPU pinning.");
     }
 }
 

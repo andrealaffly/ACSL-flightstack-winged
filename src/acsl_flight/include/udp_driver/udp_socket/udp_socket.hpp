@@ -64,7 +64,7 @@
 #include <system_error>
 
 #include "io_context.hpp"
-#include "global_helpers.hpp" // Include for the flightstack global functions
+#include "message_helpers.hpp" // Include for the flightstack messages
 
 using asio::ip::udp;
 using asio::ip::address;

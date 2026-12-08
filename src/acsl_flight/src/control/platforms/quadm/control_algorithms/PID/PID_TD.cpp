@@ -284,7 +284,7 @@ void pid::compute_normalized_thrusts()
 
 void pid::debug2terminal()
 {
-    // FLIGHTSTACK_INFO_STREAM_NO_TAG("Execution Time:", cim.alg_duration);
+    // FLIGHTSTACK_INFO_THROTTLE(MsgSource::CONTROL, 1000, "Execution Time:", cim.alg_duration);
 }
 
 void pid::run(const double time_step_rk4_) {

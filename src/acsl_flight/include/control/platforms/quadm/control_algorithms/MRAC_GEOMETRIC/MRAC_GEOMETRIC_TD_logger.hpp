@@ -53,7 +53,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 
 #include "MRAC_GEOMETRIC_TD_members.hpp"     // Include for all the members of the MRAC_GEOMETRIC_TD class
 #include "flight_log.hpp"                    // Include for the virtual class for logging
-#include "global_helpers.hpp"                // Include for the logging functionality
+#include "message_helpers.hpp"                // Include for the logging functionality
 
 using namespace _flightstack_;
 

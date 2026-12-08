@@ -71,9 +71,9 @@ lockstepNode::lockstepNode(flight_params* p, const std::string & global_log_dir)
         "/acsl_lockstep/trajectory",
         std::bind(&lockstepNode::trajectory_callback, this, _1, _2));
 
-    FLIGHTSTACK_INFO("HIL/SIL Lockstep node ready. Platform:", platform_of_choice);
-    FLIGHTSTACK_INFO("HIL/SIL Lockstep node ready. Controller:", controller_of_choice);
-    FLIGHTSTACK_INFO("Lockstep protocol version:", Handshake::Request::PROTOCOL_VERSION);
+    FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Lockstep node ready. Platform:", platform_of_choice);
+    FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Lockstep node ready. Controller:", controller_of_choice);
+    FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "Lockstep protocol version:", Handshake::Request::PROTOCOL_VERSION);
 }
 
 /***********************************************************************************************/
@@ -124,13 +124,13 @@ void lockstepNode::handshake_callback(const std::shared_ptr<Handshake::Request> 
 
     // Accept or reject message.
     if (response->accepted) {
-        FLIGHTSTACK_INFO("HIL/SIL Lockstep handshake ACCEPTED. RK4 step size [s]:", step_size_);
+        FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Lockstep handshake ACCEPTED. RK4 step size [s]:", step_size_);
     } else if (!exit_timer_) {
         // Do NOT exit here: FLIGHTSTACK_ERROR calls std::exit, and the response is only sent after this callback
         // returns. Arm a one-shot timer instead; it fires on this same executor after the reply has gone out.
         reject_message_ = response->message;
         exit_timer_ = this->create_wall_timer(std::chrono::milliseconds(500), [this]() {
-            FLIGHTSTACK_ERROR("HIL/SIL Lockstep handshake REJECTED:", reject_message_);
+            FLIGHTSTACK_FATAL(MsgSource::LOCKSTEP, "HIL/SIL Lockstep handshake REJECTED:", reject_message_);
         });
     }
 }
@@ -148,12 +148,12 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
     // Only between an accepted handshake and the first Step
     if (!handshake_done_) {
         response->message = "Trajectory upload before an accepted handshake.";
-        FLIGHTSTACK_WARNING(response->message);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, response->message);
         return;
     }
     if (steps_done_ > 0) {
         response->message = "Trajectory upload after the first Step.";
-        FLIGHTSTACK_WARNING(response->message);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, response->message);
         return;
     }
 
@@ -163,7 +163,7 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
     if (request->first_index == 0) {
         if (request->total_samples == 0 || !(request->dt > 0.0)) {
             response->message = "Trajectory upload with no samples or a non-positive dt.";
-            FLIGHTSTACK_WARNING(response->message);
+            FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, response->message);
             return;
         }
         cache.assign(request->total_samples, _piecewise_polynomial_trajectory_::lockstep_reference{});
@@ -190,7 +190,7 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
         response->message = "Trajectory upload chunk out of order or with bad sizes (first_index " +
                             std::to_string(request->first_index) + ", total " +
                             std::to_string(request->total_samples) + ").";
-        FLIGHTSTACK_WARNING(response->message);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, response->message);
         return;
     }
 
@@ -211,7 +211,7 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
     samples_received_ += count;
 
     if (samples_received_ == cache.size()) {
-        FLIGHTSTACK_INFO("HIL/SIL trajectory cached. Samples:", samples_received_);
+        FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL trajectory cached. Samples:", samples_received_);
     }
 
     response->ok = true;
@@ -230,20 +230,20 @@ void lockstepNode::step_callback(const std::shared_ptr<Step::Request> request,
 
     // No controller output before an accepted handshake
     if (!handshake_done_) {
-        FLIGHTSTACK_WARNING("Lockstep step before an accepted handshake. Ignored, seq:", request->seq);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "Lockstep step before an accepted handshake. Ignored, seq:", request->seq);
         return;
     }
 
     // No controller output before the whole trajectory is cached (MPC horizons read it)
     const auto & cache = _piecewise_polynomial_trajectory_::lockstep_reference_cache;
     if (cache.empty() || samples_received_ != cache.size()) {
-        FLIGHTSTACK_WARNING("Lockstep step before the trajectory upload finished. Ignored, seq:", request->seq);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "Lockstep step before the trajectory upload finished. Ignored, seq:", request->seq);
         return;
     }
 
     // Lost or repeated steps show up as a seq jump (warning only, the step is still computed)
     if (request->seq != expected_seq_) {
-        FLIGHTSTACK_WARNING("Lockstep seq jump. Expected " + std::to_string(expected_seq_) + ", got",
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "Lockstep seq jump. Expected " + std::to_string(expected_seq_) + ", got",
                             request->seq);
     }
     expected_seq_ = request->seq + 1;
@@ -291,7 +291,7 @@ void lockstepNode::step_callback(const std::shared_ptr<Step::Request> request,
     // takeoff (start_time is not used in lockstep, like the trajectory)
     if (applyMotorFailure(flight_params_ptr_->motor_failure, request->time, response->motors) &&
         !motor_failure_reported_) {
-        FLIGHTSTACK_WARNING("Emulated motor failure active. Motor:", flight_params_ptr_->motor_failure.motor_id);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "Emulated motor failure active. Motor:", flight_params_ptr_->motor_failure.motor_id);
         motor_failure_reported_ = true;
     }
 
@@ -299,14 +299,14 @@ void lockstepNode::step_callback(const std::shared_ptr<Step::Request> request,
     bool finite = true;
     for (const double m : response->motors) { finite = finite && std::isfinite(m); }
     if (!finite) {
-        FLIGHTSTACK_WARNING("Lockstep controller output is not finite at t [s]:", request->time);
+        FLIGHTSTACK_WARNING_THROTTLE(MsgSource::LOCKSTEP, 1000, "Lockstep controller output is not finite at t [s]:", request->time);
     }
 
     response->ok = finite;
     ++steps_done_;
 
     // Same throttled time print as controlNode
-    FLIGHTSTACK_INFO_STREAM_NO_TAG("t:", request->time, 1000);
+    FLIGHTSTACK_STATUS_THROTTLE(1000, "t:", request->time);
 }
 
 /***********************************************************************************************/
@@ -318,17 +318,17 @@ void lockstepNode::finish_callback(const std::shared_ptr<Finish::Request> reques
     response->steps_done = steps_done_;
     response->ok         = handshake_done_ && (steps_done_ == request->steps_sent);
 
-    FLIGHTSTACK_INFO("HIL/SIL Simulation finished at t [s]:", request->time);
-    FLIGHTSTACK_INFO("HIL/SIL Steps computed:", steps_done_);
+    FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Simulation finished at t [s]:", request->time);
+    FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Steps computed:", steps_done_);
     if (!response->ok) {
-        FLIGHTSTACK_WARNING("HIL/SIL Step count mismatch. Steps sent by the simulator:", request->steps_sent);
+        FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "HIL/SIL Step count mismatch. Steps sent by the simulator:", request->steps_sent);
     }
 
     // Shut down only after this reply has gone out (same pattern as a rejected handshake), but cleanly:
     // rclcpp::shutdown() makes spin() return, so the thread joins and the controller logs close normally (exit code 0)
     if (!finish_timer_) {
         finish_timer_ = this->create_wall_timer(std::chrono::milliseconds(500), []() {
-            FLIGHTSTACK_INFO("HIL/SIL Lockstep done. Shutting down.");
+            FLIGHTSTACK_INFO(MsgSource::LOCKSTEP, "HIL/SIL Lockstep done. Shutting down.");
             rclcpp::shutdown();
         });
     }

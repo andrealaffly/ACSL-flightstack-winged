@@ -46,7 +46,7 @@
 #include "px4_msgs/msg/vehicle_command.hpp"
 #include <px4_msgs/msg/vehicle_control_mode.hpp>
 #include <bit>
-#include "global_helpers.hpp"
+#include "message_helpers.hpp"
 
 #include "flight_bridge.hpp"
 #include "flight_params.hpp"

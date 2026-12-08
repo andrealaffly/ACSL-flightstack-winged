@@ -58,7 +58,7 @@ pid_logger::pid_logger(controller_internal_members* cim, controller_integrated_s
                        flight_run_log_directory(controller_log_dir_)
 {
     // Initilize the logging from blackbox class.
-    if(logInitLogging()) {FLIGHTSTACK_INFO("pid Logger Created");};
+    if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::LOGGER, "pid Logger Created");};
 }
 
 // Implementing virtual functions from Blackbox
@@ -202,7 +202,7 @@ bool pid_logger::logInitLogging() {
         std::string params_target_file = params_target_ss.str();
 
         if (!std::filesystem::exists(params_source_file)) {
-            FLIGHTSTACK_ERROR("MAIN PARAMS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "MAIN PARAMS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(params_source_file)) {
@@ -216,7 +216,7 @@ bool pid_logger::logInitLogging() {
         std::string gains_target_file = gains_target_ss.str();
 
         if (!std::filesystem::exists(gains_source_file)) {
-            FLIGHTSTACK_ERROR("GAINS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "GAINS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(gains_source_file)) {
@@ -227,9 +227,9 @@ bool pid_logger::logInitLogging() {
         return true;       
 
     } catch (const std::filesystem::filesystem_error& e) {
-        FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Filesystem error:", e.what());
     } catch (const std::exception& e) {
-        FLIGHTSTACK_ERROR("Exeption:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Exeption:", e.what());
     }
 
     return false; // IF there are errors

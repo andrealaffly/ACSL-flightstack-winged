@@ -76,7 +76,7 @@ namespace _control_
         timestamp_initial_ = this->get_clock()->now().seconds();     
 
         /// Print that control node started at initial timestamp
-        RCLCPP_INFO(this->get_logger(), "CONTROL NODE STARTED AT ROS2 NODE TIME: %lu", timestamp_initial_.load());
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, "CONTROL NODE STARTED AT ROS2 NODE TIME:", timestamp_initial_.load());
     }
 
     /***********************************************************************************************/
@@ -91,7 +91,7 @@ namespace _control_
         vehicle_ptr->set_controltime(time_current_);
 
         // Output the time to the screen
-        FLIGHTSTACK_INFO_STREAM_NO_TAG("t:", time_current_, 1000);
+        FLIGHTSTACK_STATUS_THROTTLE(1000, "t:", time_current_);
 
     }
 
@@ -121,7 +121,7 @@ namespace _control_
     {
         publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM, ARM_ACSL_VEH);
 
-        RCLCPP_INFO(this->get_logger(), "Arm command sent");
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, "Arm command sent");
     }
 
     /// Function to disarm the vehicle
@@ -129,7 +129,7 @@ namespace _control_
     {
         publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM, DISARM_ACSL_VEH);
 
-        if(!disarm_info_bool_) { RCLCPP_INFO(this->get_logger(), "Disarm command send"); disarm_info_bool_ = true;}
+        if(!disarm_info_bool_) { FLIGHTSTACK_INFO(MsgSource::CONTROL, "Disarm command send"); disarm_info_bool_ = true;}
     }
 
     /// Function to publish offboard control mode
@@ -305,7 +305,7 @@ namespace _control_
             // -------------------------------------------------------------
             default:
                 // Error message for invalid controller choice
-                FLIGHTSTACK_ERROR("Error: Contol State Machine entered an invalid state. RUN!!!!!");
+                FLIGHTSTACK_FATAL(MsgSource::CONTROL, "Error: Contol State Machine entered an invalid state. RUN!!!!!");
                 // Terminate the program
                 std::exit(EXIT_FAILURE);
                 break;
@@ -355,7 +355,7 @@ namespace _control_
             const double time_after_takeoff = time_current_ - flight_params_ptr->start_time;
             if (applyMotorFailure(flight_params_ptr->motor_failure, time_after_takeoff, motors) &&
                 !motor_failure_reported_) {
-                FLIGHTSTACK_WARNING("Emulated motor failure active. Motor:", flight_params_ptr->motor_failure.motor_id);
+                FLIGHTSTACK_WARNING(MsgSource::CONTROL, "Emulated motor failure active. Motor:", flight_params_ptr->motor_failure.motor_id);
                 motor_failure_reported_ = true;
             }
 

@@ -61,7 +61,7 @@ backstepping_geometric_logger::backstepping_geometric_logger(controller_internal
                                             flight_run_log_directory(controller_log_dir_)
 {
     // Initilize the logging from blackbox class.
-    if(logInitLogging()) {FLIGHTSTACK_INFO("quadm BACKSTEPPING_GEOMETRIC Logger Created");};
+    if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::LOGGER, "quadm BACKSTEPPING_GEOMETRIC Logger Created");};
 }
 
 // Implementing virtual functions from Blackbox
@@ -262,7 +262,7 @@ bool backstepping_geometric_logger::logInitLogging() {
         std::string params_target_file = params_target_ss.str();
 
         if (!std::filesystem::exists(params_source_file)) {
-            FLIGHTSTACK_ERROR("MAIN PARAMS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "MAIN PARAMS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(params_source_file)) {
@@ -276,7 +276,7 @@ bool backstepping_geometric_logger::logInitLogging() {
         std::string gains_target_file = gains_target_ss.str();
 
         if (!std::filesystem::exists(gains_source_file)) {
-            FLIGHTSTACK_ERROR("GAINS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "GAINS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(gains_source_file)) {
@@ -287,9 +287,9 @@ bool backstepping_geometric_logger::logInitLogging() {
         return true;       
 
     } catch (const std::filesystem::filesystem_error& e) {
-        FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Filesystem error:", e.what());
     } catch (const std::exception& e) {
-        FLIGHTSTACK_ERROR("Exeption:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Exeption:", e.what());
     }
 
     return false; // IF there are errors

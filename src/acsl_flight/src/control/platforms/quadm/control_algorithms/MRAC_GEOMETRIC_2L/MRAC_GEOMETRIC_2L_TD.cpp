@@ -213,7 +213,7 @@ void mrac_geometric_2l::init() {
   const double re_lambda_max_aux = cip.A_aux_tran.eigenvalues().real().maxCoeff();
   const double re_lambda_min_ref = cip.A_ref_tran.eigenvalues().real().minCoeff();
   if (re_lambda_max_aux >= re_lambda_min_ref) {
-    FLIGHTSTACK_WARNING("MRAC GEOMETRIC 2L - A_aux_tran is NOT faster than A_ref_tran. Re(lambda_max(A_aux)) - Re(lambda_min(A_ref)) =",
+    FLIGHTSTACK_WARNING(MsgSource::CONTROL, "MRAC GEOMETRIC 2L - A_aux_tran is NOT faster than A_ref_tran. Re(lambda_max(A_aux)) - Re(lambda_min(A_ref)) =",
                         re_lambda_max_aux - re_lambda_min_ref);
   }
 

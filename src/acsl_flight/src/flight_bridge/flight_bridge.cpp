@@ -59,10 +59,10 @@ namespace _flight_bridge_{
 
 flight_bridge::flight_bridge(flight_params* p) : flight_params_ptr(p)
 {
-    FLIGHTSTACK_INFO("Starting Flight Bridge");
-    FLIGHTSTACK_INFO("Configuring Global Log Directory");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting Flight Bridge");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Configuring Global Log Directory");
     global_log_dir = create_global_log_directory(platform_of_choice);     // From control_config.hpp
-    FLIGHTSTACK_INFO("Configured Global Log Directory");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Configured Global Log Directory");
 }
 
 void flight_bridge::init()
@@ -83,7 +83,7 @@ void flight_bridge::init()
     if (bitmask == 0b100)        
     {
         // Print you are starting the mocap receiver
-        FLIGHTSTACK_INFO("Starting MOCAP receiver");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting MOCAP receiver");
 
         // Boolean for the mocap node
         bool receiver_started{false};
@@ -124,10 +124,10 @@ void flight_bridge::init()
             if (mocap_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             receiver_started = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate MOCAP UDP receiver.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate MOCAP UDP receiver.");
             }
         } else {
-                    FLIGHTSTACK_ERROR("Failed to configure MOCAP UDP receiver.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure MOCAP UDP receiver.");
         }
                 
         // Create a thread for each of the executors ------------------------------------------- >>
@@ -149,31 +149,31 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):",high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):",high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }
         
         // Attempt to create mocap publisher thread
         ret = configure_thread(high_prio_mocap_executor_thread, ThreadPriority::HIGH, CPU_TWO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Mocap excutor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Mocap excutor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_mocap_executor_thread_begin_time = get_thread_time(high_prio_mocap_executor_thread);
-                    FLIGHTSTACK_INFO("MOCAP executor thread created (ns):", high_prio_mocap_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "MOCAP executor thread created (ns):", high_prio_mocap_executor_thread_begin_time.count());
         }
 
 
@@ -187,7 +187,7 @@ void flight_bridge::init()
     else if (bitmask == 0b010)        
     {        
         // Print you are starting the vio pipeline
-        FLIGHTSTACK_INFO("Starting VIO pipeline");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting VIO pipeline");
     
         // Boolean for VIO 
         bool pipeline_started{false};
@@ -223,10 +223,10 @@ void flight_bridge::init()
             if (vio_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             pipeline_started = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate VIO pipeline.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate VIO pipeline.");
             }
         } else {
-                        FLIGHTSTACK_ERROR("Failed to configure VIO pipeline.");
+                        FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure VIO pipeline.");
         }
 
         // Create a thread for each of the executors ------------------------------------------- >>
@@ -248,34 +248,34 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = 
                             get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }
         
         // Attempt to create vio publisher thread
         ret = configure_thread(high_prio_vio_executor_thread, ThreadPriority::HIGH, CPU_TWO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("VIO executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "VIO executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_vio_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("VIO executor thread created (ns):", high_prio_vio_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "VIO executor thread created (ns):", high_prio_vio_executor_thread_begin_time.count());
         }
 
         // Join the threads.
@@ -323,23 +323,23 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-            FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = 
                             get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }        
 
         // Join the threads.
@@ -351,8 +351,8 @@ void flight_bridge::init()
     else if (bitmask == 0b101)         
     {
         // Print you are starting the mocap receiver and weather beacon
-        FLIGHTSTACK_INFO("Starting MOCAP receiver");
-        FLIGHTSTACK_INFO("Starting weather beacon");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting MOCAP receiver");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting weather beacon");
 
         // Boolean for the mocap node
         bool receiver_started{false};
@@ -405,19 +405,19 @@ void flight_bridge::init()
             if (mocap_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             receiver_started = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate MOCAP UDP receiver.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate MOCAP UDP receiver.");
             }
         } else {
-                    FLIGHTSTACK_ERROR("Failed to configure MOCAP UDP receiver.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure MOCAP UDP receiver.");
         }
         if (weather_node->configure().id() == State::PRIMARY_STATE_INACTIVE) {
             if (weather_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             weather_beacon = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate WEATHER UDP receiver.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate WEATHER UDP receiver.");
             }
         } else {
-                    FLIGHTSTACK_ERROR("Failed to configure WEATHER UDP receiver.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure WEATHER UDP receiver.");
         }   
                 
         // Create a thread for each of the executors ------------------------------------------- >>
@@ -444,41 +444,41 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):",high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):",high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }
         
         // Attempt to create mocap publisher thread
         ret = configure_thread(high_prio_mocap_executor_thread, ThreadPriority::HIGH, CPU_TWO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Mocap excutor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Mocap excutor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_mocap_executor_thread_begin_time = get_thread_time(high_prio_mocap_executor_thread);
-                    FLIGHTSTACK_INFO("MOCAP executor thread created (ns):", high_prio_mocap_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "MOCAP executor thread created (ns):", high_prio_mocap_executor_thread_begin_time.count());
         }
 
         // Attempt to create weather thread
         ret = configure_thread(high_prio_weather_executor_thread, ThreadPriority::HIGH, CPU_THREE); // <--- always pin to cpu 3
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Weather excutor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Weather excutor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_weather_executor_thread_begin_time = get_thread_time(high_prio_weather_executor_thread);
-                    FLIGHTSTACK_INFO("weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
         }
 
         // Join the threads.
@@ -492,8 +492,8 @@ void flight_bridge::init()
     else if (bitmask == 0b011) 
     {
         // Print you are starting the vio pileine and the weather beacon
-        FLIGHTSTACK_INFO("Starting VIO pipeline");
-        FLIGHTSTACK_INFO("Starting weather beacon");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting VIO pipeline");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting weather beacon");
 
         // Boolean for VIO 
         bool pipeline_started{false};
@@ -541,19 +541,19 @@ void flight_bridge::init()
             if (vio_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             pipeline_started = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate VIO pipeline.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate VIO pipeline.");
             }
         } else {
-                        FLIGHTSTACK_ERROR("Failed to configure VIO pipeline.");
+                        FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure VIO pipeline.");
         }
         if (weather_node->configure().id() == State::PRIMARY_STATE_INACTIVE) {
             if (weather_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             weather_beacon = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate WEATHER UDP receiver.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate WEATHER UDP receiver.");
             }
         } else {
-                    FLIGHTSTACK_ERROR("Failed to configure WEATHER UDP receiver.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure WEATHER UDP receiver.");
         }   
 
         // Create a thread for each of the executors ------------------------------------------- >>
@@ -580,44 +580,44 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = 
                             get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }
         
         // Attempt to create vio publisher thread
         ret = configure_thread(high_prio_vio_executor_thread, ThreadPriority::HIGH, CPU_TWO);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("VIO executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "VIO executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_vio_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("VIO executor thread created (ns):", high_prio_vio_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "VIO executor thread created (ns):", high_prio_vio_executor_thread_begin_time.count());
         }
 
         // Attempt to create weather thread
         ret = configure_thread(high_prio_weather_executor_thread, ThreadPriority::HIGH, CPU_THREE); // <--- always pin to cpu 3
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Weather excutor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Weather excutor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_weather_executor_thread_begin_time = get_thread_time(high_prio_weather_executor_thread);
-                    FLIGHTSTACK_INFO("weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
         }
 
         // Join the threads.
@@ -632,7 +632,7 @@ void flight_bridge::init()
     else if (bitmask ==  0b001)
     {
         // Print you are starting the weathe beacon
-        FLIGHTSTACK_INFO("Starting weather beacon");
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Starting weather beacon");
 
         // Create Executors -------------------------------------------------------------------- >>
         // -> High priority odometry callback executor.
@@ -671,10 +671,10 @@ void flight_bridge::init()
             if (weather_node->activate().id() == State::PRIMARY_STATE_ACTIVE) {
             weather_beacon = true;
             } else {
-                            FLIGHTSTACK_ERROR("Failed to activate WEATHER UDP receiver.");
+                            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to activate WEATHER UDP receiver.");
             }
         } else {
-                    FLIGHTSTACK_ERROR("Failed to configure WEATHER UDP receiver.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Failed to configure WEATHER UDP receiver.");
         }  
                 
         // Create a thread for each of the executors ------------------------------------------- >>
@@ -696,33 +696,33 @@ void flight_bridge::init()
         // Attempt to create odometry read thread
         ret = configure_thread(high_prio_odometry_executor_thread, ThreadPriority::HIGH, CPU_ZERO);
         if (!ret) {
-            FLIGHTSTACK_ERROR("Odometry executor thread failed to create. Try running as root.");
+            FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Odometry executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_odometry_executor_thread_begin_time = 
                             get_thread_time(high_prio_odometry_executor_thread);
-                    FLIGHTSTACK_INFO("Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Odometry executor thread created (ns):", high_prio_odometry_executor_thread_begin_time.count());
         }
         
         // Attempt to create control publisher thread
         ret = configure_thread(high_prio_control_executor_thread, ThreadPriority::HIGH, CPU_ONE);
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Control executor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Control executor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_control_executor_thread_begin_time = 
                             get_thread_time(high_prio_control_executor_thread);
-                    FLIGHTSTACK_INFO("Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "Control executor thread created (ns):", high_prio_control_executor_thread_begin_time.count());
         }        
 
         // Attempt to create weather thread
         ret = configure_thread(high_prio_weather_executor_thread, ThreadPriority::HIGH, CPU_THREE); // <--- always pin to cpu 3
         if (!ret) {
-                    FLIGHTSTACK_ERROR("Weather excutor thread failed to create. Try running as root.");
+                    FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Weather excutor thread failed to create. Try running as root.");
         }
         else {
                     nanoseconds high_prio_weather_executor_thread_begin_time = get_thread_time(high_prio_weather_executor_thread);
-                    FLIGHTSTACK_INFO("weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
+                    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "weatherAPP executor thread created (ns):", high_prio_weather_executor_thread_begin_time.count());
         }
 
         // Join the threads.
@@ -734,15 +734,15 @@ void flight_bridge::init()
     // ============================== ERROR STATEMENTS - NO VIO AND MOCAP ALLOWED TOGETHER ============================== ///
     else if (bitmask == 0b110)
     {
-        FLIGHTSTACK_ERROR("Both VIO and Mocap are active. Pick one fusion method. Terminating program.");            
+        FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Both VIO and Mocap are active. Pick one fusion method. Terminating program.");            
     }
     else if (bitmask == 0b111)
     {
-        FLIGHTSTACK_ERROR("Both VIO and Mocap are active. Pick one fusion method. Terminating program.");            
+        FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Both VIO and Mocap are active. Pick one fusion method. Terminating program.");            
     }
     else
     {
-        FLIGHTSTACK_ERROR("Unhandled Thread Configuration");
+        FLIGHTSTACK_FATAL(MsgSource::SYSTEM, "Unhandled Thread Configuration");
     }   
 
     /// ----------------------------------------- END OF CONFIGURATIONS ----------------------------------------- ///
@@ -753,7 +753,7 @@ void flight_bridge::init()
 void flight_bridge::init_lockstep()
 {
     // Inform the user that the lockstep node is starting
-    FLIGHTSTACK_INFO("HIL/SIL build: Starting node");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "HIL/SIL build: Starting node");
 
     // Create Executor ------------------------------------------------------------------------- >>
     // -> High priority lockstep service executor (handshake + step)
@@ -777,14 +777,14 @@ void flight_bridge::init_lockstep()
     // only with worse timing. start_lockstep.sh runs as root, so this normally succeeds.
     ret = configure_thread(high_prio_lockstep_executor_thread, ThreadPriority::HIGH, CPU_ONE);
     if (!ret) {
-        FLIGHTSTACK_WARNING("HIL/SIL build: Lockstep executor thread could not be pinned / set to SCHED_FIFO. Try running as root.");
+        FLIGHTSTACK_WARNING(MsgSource::SYSTEM, "HIL/SIL build: Lockstep executor thread could not be pinned / set to SCHED_FIFO. Try running as root.");
     }
     else {
         nanoseconds high_prio_lockstep_executor_thread_begin_time = get_thread_time(high_prio_lockstep_executor_thread);
-        FLIGHTSTACK_INFO("HIL/SIL build: Lockstep executor thread created (ns):", high_prio_lockstep_executor_thread_begin_time.count());
+        FLIGHTSTACK_INFO(MsgSource::SYSTEM, "HIL/SIL build: Lockstep executor thread created (ns):", high_prio_lockstep_executor_thread_begin_time.count());
     }
 
-    FLIGHTSTACK_INFO("HIL/SIL build: Waiting for the simulator handshake on /acsl_lockstep/handshake");
+    FLIGHTSTACK_INFO(MsgSource::SYSTEM, "HIL/SIL build: Waiting for the simulator handshake on /acsl_lockstep/handshake");
 
     // Join the thread (returns on Ctrl+C: rclcpp shuts down, spin() returns, the node and controller logger close)
     high_prio_lockstep_executor_thread.join();
