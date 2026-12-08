@@ -49,6 +49,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 */
 
 #include "MRAC_GEOMETRIC_2L_TD.hpp"
+#include "control_law_helpers.hpp"     // Shared control law helpers
 
 namespace _quadm_{
 namespace _mrac_geometric_2l_{
@@ -609,7 +610,8 @@ void mrac_geometric_2l::compute_u1_R_d()
   omega_dot_d_J(1) = cip.C_filter_omega_d * csm.state_omega_y_d_filter;
   omega_dot_d_J(2) = cip.C_filter_omega_d * csm.state_omega_z_d_filter;
 
-  cim.alpha_d = omega_dot_d_J + cim.omega.cross(cim.omega_d);
+  // omega_d is expressed in the current body frame, so the filter output is already its body-frame derivative
+  cim.alpha_d = omega_dot_d_J;
 }
 
 // Compute the rotational control
@@ -642,9 +644,8 @@ void mrac_geometric_2l::compute_rotational_control()
   // Compute the derivative of the refernce angular velocity
   cim.omega_ref_dot << cip.A_ref_rot * csm.omega_ref + cip.B_ref_rot * cim.omega_cmd;
 
-  // Cache the feedforward term
-  Vector3d fft;
-  fft = inertia_matrix_q * ( cim.omega.cross(inertia_matrix_q * cim.omega) - cim.alpha_d );
+  // Cache the feedforward term: omega x (J * omega) + J * omega_ref_dot
+  const Vector3d fft = _attitude_commands_::bodyRateFeedforward(inertia_matrix_q, cim.omega, cim.omega_ref_dot);
 
   // Compute the baseline control input
   cim.tau_rot_baseline << inertia_matrix_q * ( - cip.Kp_att * cim.Xi_e        // Proportional term

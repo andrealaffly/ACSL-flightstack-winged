@@ -54,7 +54,7 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
 */
 
 #include "MRAC_OBSERVER.hpp"
-#include "control_law_helpers.hpp"     // forceToEuler (YAW-07)
+#include "control_law_helpers.hpp"     // Shared control law helpers
 
 namespace _qrbp_{
 namespace _mrac_observer_{
@@ -141,7 +141,7 @@ void mrac_observer::read_params(const std::string& jsonFile) {
 
 // Implementing virtual functions from controller_base
 void mrac_observer::init() {
-    // Desired attitude starts at zero so forceToEuler has a defined fallback on the first call (YAW-07)
+    // Desired attitude starts at zero so forceToEuler has a defined fallback on the first call
     cim.eta_rot_d.setZero();
 
     // Initial conditions for rk4 integrator
@@ -483,14 +483,14 @@ void mrac_observer::compute_translational_control_in_I()
 // Compute the orientation commands and the desired total thrust
 void mrac_observer::compute_u1_eta_d()
 {
-	// Compute the virtual forces in J (body frame) - kept for logging only, not used for the attitude command
+	// Compute the virtual forces in J (body frame), for logging
 	cim.mu_tran_J << cim.R_I_J * cim.mu_tran_I;
 
-	// Retrieve the desired yaw and yaw rate (must be set BEFORE forceToEuler below)
+	// Retrieve the desired yaw and yaw rate (used by forceToEuler below)
 	cim.eta_rot_d(2) = ud.getUserDefinedYaw();
 	cim.eta_rot_rate_d(2) = ud.getUserDefinedYawRate();
 
-	// Compute u1 - Total Thrust, and the desired roll and pitch from the force in I and the DESIRED yaw (YAW-07)
+	// Compute u1 - Total Thrust, and the desired roll and pitch from the force in I and the desired yaw
 	const auto command = _attitude_commands_::forceToEuler(cim.mu_tran_I,
 	                                                       cim.eta_rot_d(2),
 	                                                       cim.eta_rot_d(0),

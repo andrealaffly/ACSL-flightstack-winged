@@ -33,8 +33,12 @@
  *
  *              _attitude_commands_::forceToEuler
  *                Converts the commanded translational force into the total thrust and the desired roll and pitch for
- *                the Euler-angle controllers (PID, PID_OMEGA, MRAC_OMEGA, MRAC_OBSERVER). Only the DESIRED yaw is
- *                used, never the measured attitude (audit YAW-07).
+ *                the Euler-angle controllers (PID, PID_OMEGA, MRAC_OMEGA, MRAC_OBSERVER). Only the desired yaw is
+ *                used, never the measured attitude.
+ * 
+ *              _attitude_commands_::bodyRateFeedforward
+ *                Rotational feedforward torque for the geometric MRAC controllers. Cancels the gyroscopic torque and
+ *                adds the torque needed to follow the angular velocity reference model.
  *
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -66,9 +70,7 @@ struct EulerThrustCommand {
  *      roll_d  = atan2( h_y, sqrt(h_x^2 + h_z^2) )
  *      pitch_d = atan2( -h_x, -h_z )
  *
- * The previous implementation rotated the force with the MEASURED roll, pitch and yaw (R_I_J). That gives the tilt
- * relative to the current body attitude, which was then used as an absolute command: a vehicle already at the
- * correct pitch was commanded back toward level. Only the desired yaw belongs in this inversion.
+ * Only the desired yaw enters this inversion; the measured attitude does not.
  *
  * Degenerate cases (these avoid division by zero; they do not make a command physically feasible):
  *  - Zero thrust: the force direction is undefined, so the previous roll and pitch are held.
@@ -114,6 +116,33 @@ inline EulerThrustCommand forceToEuler(const Eigen::Vector3d& force,
     const double pitch = (h_xz > 1.e-12) ? std::atan2(-h_x, -h_z) : held_pitch;
 
     return {thrust, roll, pitch};
+}
+
+/**
+ * @brief Rotational feedforward torque for the geometric controllers.
+ * 
+ * Rigid-body rotational dynamics in the FRD body frame:
+ * 
+ *      J * omega_dot + omega x (J * omega) = tau
+ * 
+ * The angular velocity error is omega_e = omega - omega_ref. Cancelling the dynamics with
+ * 
+ *      tau_ff = omega x (J * omega) + J * omega_ref_dot
+ * 
+ * and adding the baseline J * (-Kp * Xi_e - Kd * omega_e) gives, for nominal inertia,
+ * 
+ *      omega_e_dot = -Kp * Xi_e - Kd * omega_e
+ * 
+ * @param inertia        Inertia matrix J in the body frame [kg m^2]
+ * @param omega          Measured angular velocity in the body frame [rad/s]
+ * @param omega_ref_dot  Time derivative of the angular velocity reference model, body frame [rad/s^2]
+ * @return Feedforward torque in the body frame [N m]
+ */
+inline Eigen::Vector3d bodyRateFeedforward(const Eigen::Matrix3d& inertia,
+                                           const Eigen::Vector3d& omega,
+                                           const Eigen::Vector3d& omega_ref_dot)
+{
+    return omega.cross(inertia * omega) + inertia * omega_ref_dot;
 }
 
 }   // namespace _attitude_commands_

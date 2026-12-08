@@ -49,7 +49,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 */
 
 #include "PID_TD.hpp"
-#include "control_law_helpers.hpp"     // forceToEuler (YAW-07)
+#include "control_law_helpers.hpp"     // Shared control law helpers
 
 namespace _quadm_{
 namespace _pid_{
@@ -90,7 +90,7 @@ void pid::read_params(const std::string& jsonFile) {
 
 // Implementing functions from controller_base
 void pid::init(){
-    // Desired attitude starts at zero so forceToEuler has a defined fallback on the first call (YAW-07)
+    // Desired attitude starts at zero so forceToEuler has a defined fallback on the first call
     cim.eta_rot_d.setZero();
 
     // Fill up the Initial Condition
@@ -204,10 +204,10 @@ void pid::compute_translational_control_in_I()
 
 void pid::compute_u1_eta_d()
 {
-    // Compute the virtual forces in J (body frame) - kept for logging only, not used for the attitude command
+    // Compute the virtual forces in J (body frame), for logging
     cim.mu_tran_J << cim.R_I_J * cim.mu_tran_I;
 
-    // Compute u1 - Total Thrust, and the desired roll and pitch from the force in I and the DESIRED yaw (YAW-07).
+    // Compute u1 - Total Thrust, and the desired roll and pitch from the force in I and the desired yaw.
     // The desired yaw eta_rot_d(2) is already set in update().
     const auto command = _attitude_commands_::forceToEuler(cim.mu_tran_I,
                                                            cim.eta_rot_d(2),

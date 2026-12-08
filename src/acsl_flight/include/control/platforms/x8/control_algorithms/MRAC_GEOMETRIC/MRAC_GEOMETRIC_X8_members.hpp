@@ -193,7 +193,7 @@ struct controller_internal_members {
 
   Matrix<double, 3, 1> omega_d_in_K;                      // Desired angular velocity in the desired frame
   Matrix<double, 3, 1> omega_d;                           // Desired angular velocity 
-  Matrix<double, 3, 1> alpha_d;                           // Desired angular acceleration
+  Matrix<double, 3, 1> alpha_d;                           // Filtered d(omega_d)/dt in current body coordinates
 
   Quaterniond q;                                          // Quaternion
   Matrix<double, 3, 1> omega;                             // Angular velocity
