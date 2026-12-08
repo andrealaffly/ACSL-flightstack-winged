@@ -10,3 +10,6 @@ install/
 # ignore all directories with the name .vscode
 .vscode/
 
+
+# ignore the local scratch/notes folder at the repository root
+/tmp/
