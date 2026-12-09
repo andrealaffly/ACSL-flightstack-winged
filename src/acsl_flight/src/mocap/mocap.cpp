@@ -313,10 +313,11 @@ void MocapUdpReceiverNode::receiver_callback(const std::vector<uint8_t> & buffer
   // Convert the buffer to a string
   std::string buffer_str(buffer.begin(), buffer.end());
 
-  // Check if the message format is valid
+  // Check the message prefix. The MOCAP software validates the packet contents before sending, so a packet
+  // with the wrong prefix is only dropped
   if (buffer_str.size() < 2 || buffer_str[0] != 'R' || buffer_str[1] != ',') {
-      FLIGHTSTACK_FATAL(MsgSource::MOCAP, "Invalid message format!");
-      return; // Exit the function or handle the error accordingly
+      FLIGHTSTACK_WARNING_THROTTLE(MsgSource::MOCAP, 1000, "Dropped a MOCAP packet with an invalid format");
+      return;
   }
 
 

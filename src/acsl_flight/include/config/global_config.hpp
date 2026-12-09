@@ -96,6 +96,14 @@ namespace _config_param_
   // the inner loop desired orientation.
   inline constexpr bool USE_SINEWAVE_INL_CMD = false;
 
+  // VIO camera (Intel RealSense T265) mounting orientation with respect to the body frame (NED), in DEGREES,
+  // rotation sequence 3-2-1. The T265 orientation starts at the true attitude of the camera, so a tilted mount must
+  // be set here. The T265 position starts at 0,0,0 and is decoupled from the orientation: the camera position with
+  // respect to the center of mass is set in PX4 (EKF2_EV_POS_X, EKF2_EV_POS_Y, EKF2_EV_POS_Z), not here.
+  inline constexpr float VIO_MOUNT_ROLL_DEG  = 0.0f;
+  inline constexpr float VIO_MOUNT_PITCH_DEG = 30.0f;
+  inline constexpr float VIO_MOUNT_YAW_DEG   = 0.0f;
+
 }
 
 /*********************************************************************************************************************

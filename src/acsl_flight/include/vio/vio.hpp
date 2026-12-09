@@ -94,16 +94,15 @@ inline constexpr const char* SERIAL_NUMBER = "201222113079";
 inline constexpr int CAMERA_ONE = 1;				// Define for the 1st fisheye lens
 inline constexpr int CAMERA_TWO = 2;				// Define for the 2nd fisheye lens
 
-//-> How is the camera mounted w.r.t the body frame? - Please specify the angles in RADIANS.
-// Keep in mind that the rotation sequence is 3-2-1 and the body frame is NED!!.
-inline constexpr float ROLL = 0.0;
-inline constexpr float PITCH = 30.0*DEG2RAD;
-inline constexpr float YAW = 0.0;
+//-> Camera mounting angles w.r.t the body frame (NED), rotation sequence 3-2-1. Set in global_config.hpp
+inline constexpr float ROLL = _config_param_::VIO_MOUNT_ROLL_DEG*DEG2RAD;
+inline constexpr float PITCH = _config_param_::VIO_MOUNT_PITCH_DEG*DEG2RAD;
+inline constexpr float YAW = _config_param_::VIO_MOUNT_YAW_DEG*DEG2RAD;
 
 // Quaternion that describes the orientation of the camera wrt to the body frame (NED)
 inline const Eigen::Quaternionf q_J_c = Eigen::Quaternionf(  cos(YAW/2.0),           0.0,            0.0, sin(YAW/2.0))*
-																				Eigen::Quaternionf(cos(PITCH/2.0),           0.0, sin(PITCH/2.0),          0.0)*
-																				Eigen::Quaternionf( cos(ROLL/2.0), sin(ROLL/2.0),           0.0 ,          0.0);
+															Eigen::Quaternionf(cos(PITCH/2.0),           0.0, sin(PITCH/2.0),          0.0)*
+															Eigen::Quaternionf( cos(ROLL/2.0), sin(ROLL/2.0),           0.0 ,          0.0);
 
 // Cache the inverse of the quaternion that descrives how the camera is mounted w.r.t to the body frame (NED)
 inline const Eigen::Quaternionf q_J_c_inv = q_J_c.inverse();

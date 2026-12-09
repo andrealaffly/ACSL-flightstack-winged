@@ -432,21 +432,15 @@ void VioT265Node::process_and_publish(const rs2::pose_frame & pose)
 	// ------------------------  Translational
 	// Translational data from the T265 is not rotated accourding to our mounting orientation. Therefore go from
 	// T265 frame to C, the frame analogous to the body frame (NED)
-	position_C << -data.translation.z, 
-								 data.translation.x,
-								-data.translation.y;
+	position_C << -data.translation.z, data.translation.x, -data.translation.y;
 	
 	// Translational data from the T265 is not rotated accourding to our mounting orientation. Therefore go from
 	// T265 frame to C, the frame analogous to the body frame (NED)
-	velocity_C << -data.velocity.z, 
-								 data.velocity.x,
-								-data.velocity.y;
+	velocity_C << -data.velocity.z, data.velocity.x, -data.velocity.y;
 
 	// Translational data from the T265 is not rotated accourding to our mounting orientation. Therefore go from
 	// T265 frame to C, the frame analogous to the body frame (NED)
-	acceleration_C << -data.acceleration.z, 
-								 		 data.acceleration.x,
-										-data.acceleration.y;
+	acceleration_C << -data.acceleration.z, data.acceleration.x, -data.acceleration.y;
 	
 	// Assign the translational states.
 	vio_im.x = position_C(0);
@@ -465,9 +459,9 @@ void VioT265Node::process_and_publish(const rs2::pose_frame & pose)
 	// Transform the quaternion from the camera frame (VR convention/pose_frame) to a frame c which is NED but at 
 	// a specified orientation w.r.t the body frame (NED).
 	t265_quaternion  = Quaternionf( data.rotation.w,
-														 		 -data.rotation.z,
-									 							  data.rotation.x,
-																 -data.rotation.y);
+									-data.rotation.z,
+									 data.rotation.x,
+									-data.rotation.y);
 	
 	// Transform the orientation from the c frame to the frame C 
 	// ---C frame is the analogous to the body frame (NED) and while the body frame is centered at the center of mass,
@@ -508,9 +502,9 @@ void VioT265Node::process_and_publish(const rs2::pose_frame & pose)
 	vio_im.pitchspeed = angular_velocity_C(1);
 	vio_im.yawspeed = angular_velocity_C(2);
 
-	vio_im.rollacceleration = angular_velocity_C(0);
-	vio_im.pitchacceleration = angular_velocity_C(1);
-	vio_im.yawacceleration = angular_velocity_C(2);
+	vio_im.rollacceleration = angular_acceleration_C(0);
+	vio_im.pitchacceleration = angular_acceleration_C(1);
+	vio_im.yawacceleration = angular_acceleration_C(2);
 
 	// Confidence Data
 	vio_im.tracker_conf = data.tracker_confidence;
