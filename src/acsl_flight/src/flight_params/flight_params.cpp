@@ -68,7 +68,7 @@ namespace _flight_params_
             if (read.motor_failure.motor_id < 1 || read.motor_failure.motor_id > 8 ||
                 read.motor_failure.failure_time_after_takeoff < 0.0 ||
                 read.motor_failure.total_efficiency < 0.0 || read.motor_failure.total_efficiency > 1.0) {
-                FLIGHTSTACK_ERROR("MotorFailureParams: motor_id must be 1..8, failure_time_after_takeoff >= 0 and "
+                FLIGHTSTACK_FATAL(MsgSource::PARAMS, "MotorFailureParams: motor_id must be 1..8, failure_time_after_takeoff >= 0 and "
                                   "total_efficiency 0..1");
                 std::exit(EXIT_FAILURE);
             }
@@ -92,7 +92,7 @@ namespace _flight_params_
         // If you are running with no vision fusion - send out a warning.
         if (!read.vio && !read.mocap)
         {
-            FLIGHTSTACK_WARNING("NO VIO and NO Mocap threads active. Make sure your GPS is functional.");
+            FLIGHTSTACK_WARNING(MsgSource::PARAMS, "NO VIO and NO Mocap threads active. Make sure your GPS is functional.");
 
             // sleep for 4s so that the user can see the warning message
             // Countdown loop till flight start

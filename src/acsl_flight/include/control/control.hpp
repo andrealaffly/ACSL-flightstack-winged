@@ -44,9 +44,11 @@
 #include <px4_msgs/msg/actuator_motors.hpp>
 #include "px4_msgs/msg/offboard_control_mode.hpp"
 #include "px4_msgs/msg/vehicle_command.hpp"
+#include "px4_msgs/msg/vehicle_status.hpp"
 #include <px4_msgs/msg/vehicle_control_mode.hpp>
 #include <bit>
-#include "global_helpers.hpp"
+#include <cstdint>             // For uint8_t
+#include "message_helpers.hpp"
 
 #include "flight_bridge.hpp"
 #include "flight_params.hpp"
@@ -103,9 +105,70 @@ private:
   // -> Publisher for switching to offboard control mode
   rclcpp::Publisher<px4_msgs::msg::OffboardControlMode>::SharedPtr publisher_offboard_control_mode_;
 
-  uint offboard_flag_; // Flag for the arm/disarm logic
+  /// ------------------------------------- MISSION STATE MACHINE ------------------------------------- ///
+  /// The mission is time based, with the times set in flight_main_params.json:
+  ///
+  ///   PREARM         0 s -> arm_time         Offboard heartbeat and zero motors. EKF2 converges on the
+  ///                                          mocap data meanwhile.
+  ///   IDLE           arm_time -> start_time  Switch to offboard and arm once at arm_time, then minimum
+  ///                                          thrust on the motors in use.
+  ///   FLIGHT         start_time -> end_time  Controller output (takeoff, trajectory, landing).
+  ///   DISARMING      after end_time          Zero motors. Disarm until PX4 reports disarmed.
+  ///   RETURN_MANUAL  after disarming         Set manual mode until PX4 reports manual mode.
+  ///   DONE                                   Nothing is published.
+  ///
+  /// The heartbeat streams from startup because PX4 only accepts the switch to offboard mode when it is
+  /// already receiving offboard messages.
+  ///
+  /// ASSUMPTION: the pilot does not flip the RC mode switch during the flight. The RC switch is only the
+  /// fallback if something goes wrong. Once the pilot takes over, the vehicle is landed manually and is
+  /// not switched back to offboard: the flight stack keeps running and would resume publishing the
+  /// controller output immediately.
+  enum class MissionState : uint8_t
+  {
+    PREARM,
+    IDLE,
+    FLIGHT,
+    DISARMING,
+    RETURN_MANUAL,
+    DONE
+  };
 
-  bool disarm_info_bool_ = false; // Boolean to Print out RCL_INFO if disarmed
+  /// Current state of the mission
+  MissionState mission_state_ = MissionState::PREARM;
+
+  /// Move to the next mission state and print the transition
+  void setMissionState(MissionState next_state);
+
+  /// Name of a mission state, for the terminal and the log file
+  static const char* missionStateName(MissionState state);
+
+  /// Retry period of the disarm and manual mode commands [s]
+  static constexpr double COMMAND_RETRY_PERIOD_S = 0.5;
+
+  /// Mission time at which the last disarm or manual mode command was sent [s]
+  double last_command_time_ = 0.0;
+
+  /// True when a disarm or manual mode command should be sent now (immediately on entering a state,
+  /// then once every COMMAND_RETRY_PERIOD_S)
+  bool commandRetryDue();
+
+  /// ------------------------------------------ PX4 STATUS ------------------------------------------- ///
+  /// Subscriber to the PX4 vehicle status (arming state and flight mode)
+  rclcpp::Subscription<px4_msgs::msg::VehicleStatus>::SharedPtr subscription_vehicle_status_;
+
+  /// Stores the last arming state and flight mode reported by PX4. The callback runs on the control
+  /// executor thread, the same thread as run(), so no synchronization is needed.
+  void vehicle_status_callback(const px4_msgs::msg::VehicleStatus::UniquePtr msg);
+
+  bool px4_status_received_ = false;  // True once the first vehicle status message has arrived
+  uint8_t px4_arming_state_ = 0;      // Last VehicleStatus::arming_state
+  uint8_t px4_nav_state_ = 0;         // Last VehicleStatus::nav_state (active flight mode)
+
+  /// PX4 status checks. All of them are false until the first vehicle status message arrives.
+  bool px4ArmedInOffboard() const;
+  bool px4Disarmed() const;
+  bool px4InManualMode() const;
 
   /// Function that runs the control loop
   void run();
@@ -125,6 +188,12 @@ private:
   /// Function to publish vehicle command 
   // -> switches to offboard mode and arms the vehicle
   void publish_vehicle_command(uint16_t command, float param1 = 0.0, float param2 = 0.0);
+
+  /// Publish zero thrust on all the motors
+  void publish_zero_motors();
+
+  /// Publish the minimum thrust after arming on the motors in use (zero on the others)
+  void publish_idle_motors();
 
   /// Function to publish motor thrust commands
   void publish_actuator_motors(const float t1,

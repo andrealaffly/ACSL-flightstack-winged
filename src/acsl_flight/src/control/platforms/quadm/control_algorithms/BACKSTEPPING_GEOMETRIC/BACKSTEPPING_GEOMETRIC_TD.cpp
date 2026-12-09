@@ -83,18 +83,19 @@ Eigen::Vector3d so3LogVee(const Eigen::Matrix3d& R)
     return (theta / (2.0 * std::sin(theta))) * vee(R - R.transpose());
 }
 
-Eigen::Matrix3d so3JacobianInv(const Eigen::Vector3d& phi)
+// Inverse of the right Jacobian of SO(3). Q_dot = Q * skew(w), so d/dt Log(Q) = Jr^-1(Log(Q)) * w.
+Eigen::Matrix3d so3RightJacobianInv(const Eigen::Vector3d& phi)
 {
     const double theta = phi.norm();
     const Eigen::Matrix3d S = skew(phi);
 
     if (theta < 1e-8) {
-        return Eigen::Matrix3d::Identity() - 0.5 * S + (1.0 / 12.0) * S * S;
+        return Eigen::Matrix3d::Identity() + 0.5 * S + (1.0 / 12.0) * S * S;
     }
 
     const double a = 1.0 / (theta * theta)
                    - (1.0 + std::cos(theta)) / (2.0 * theta * std::sin(theta));
-    return Eigen::Matrix3d::Identity() - 0.5 * S + a * S * S;
+    return Eigen::Matrix3d::Identity() + 0.5 * S + a * S * S;
 }
 
 } // namespace
@@ -227,6 +228,14 @@ void backstepping_geometric::init() {
   y.fill(0.0);
   dy.fill(0.0);
 
+  // Command filters
+  cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_mu_z.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_omega_x_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+  cim.filter_omega_y_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+  cim.filter_omega_z_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+
   /// Translational - Initialize matrices
   // Initialize to zero the 6x3 matrix and set the bottom 3x3 block as follows
   initMat(cip.B_tran);
@@ -313,12 +322,12 @@ void backstepping_geometric::assign_from_rk4()
   int index = 0;
 
   //------------ assign after integration  ------------//
-  assignElementsToMembers(csm.state_mu_x_filter, y, index);
-  assignElementsToMembers(csm.state_mu_y_filter, y, index);
-  assignElementsToMembers(csm.state_mu_z_filter, y, index);
-  assignElementsToMembers(csm.state_omega_x_d_filter, y, index);
-  assignElementsToMembers(csm.state_omega_y_d_filter, y, index);
-  assignElementsToMembers(csm.state_omega_z_d_filter, y, index);
+  cim.filter_mu_x.linkStates(y, index);
+  cim.filter_mu_y.linkStates(y, index);
+  cim.filter_mu_z.linkStates(y, index);
+  cim.filter_omega_x_d.linkStates(y, index);
+  cim.filter_omega_y_d.linkStates(y, index);
+  cim.filter_omega_z_d.linkStates(y, index);
 
   assignElementsToMembers(csm.e_tran_pos_I, y, index);
   assignElementsToMembers(csm.e_tran_pos_ref_I, y, index);
@@ -337,12 +346,12 @@ void backstepping_geometric::model([[maybe_unused]] const rk4_array<double, NSI>
   int index = 0;
 
   //------------ Fill up the dy for integration  ------------//
-  assignElementsToDxdt(cim.internal_state_mu_x_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_mu_y_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_mu_z_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_x_d_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_y_d_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_z_d_filter, dy, index);
+  cim.filter_mu_x.writeStateDerivatives(dy, index);
+  cim.filter_mu_y.writeStateDerivatives(dy, index);
+  cim.filter_mu_z.writeStateDerivatives(dy, index);
+  cim.filter_omega_x_d.writeStateDerivatives(dy, index);
+  cim.filter_omega_y_d.writeStateDerivatives(dy, index);
+  cim.filter_omega_z_d.writeStateDerivatives(dy, index);
 
   assignElementsToDxdt(cim.e_tran_pos, dy, index);
   assignElementsToDxdt(cim.e_tran_pos_ref, dy, index);
@@ -418,9 +427,9 @@ void backstepping_geometric::compute_translational_control_in_I()
                                                 cip.sigma_r_translational,
                                                 csm.K_hat_r_tran);
 
-  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_tran,
+  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_tran,
                                                   cim.dead_zone_value_translational,
-                                                  cim.augmented_outer_loop_regressor,
+                                                  -cim.augmented_outer_loop_regressor,
                                                   e_transpose_p_b,
                                                   cip.sigma_Theta_translational,
                                                   csm.Theta_hat_tran);
@@ -470,20 +479,15 @@ void backstepping_geometric::compute_translational_control_in_I()
 void backstepping_geometric::compute_translational_control_rate()
 {
 
-  // Compute the internal state for rate of change of mu
-  cim.internal_state_mu_x_filter << cip.A_filter_mu * csm.state_mu_x_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(0);
-
-  cim.internal_state_mu_y_filter << cip.A_filter_mu * csm.state_mu_y_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(1);
-
-  cim.internal_state_mu_z_filter << cip.A_filter_mu * csm.state_mu_z_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(2);
+  // Feed mu to its command filters
+  cim.filter_mu_x.update(cim.mu_tran_I(0));
+  cim.filter_mu_y.update(cim.mu_tran_I(1));
+  cim.filter_mu_z.update(cim.mu_tran_I(2));
 
   // Compute the rate of change of the translational virtual control input
-  cim.mu_tran_I_dot(0) = cip.C_filter_mu * csm.state_mu_x_filter;
-  cim.mu_tran_I_dot(1) = cip.C_filter_mu * csm.state_mu_y_filter;
-  cim.mu_tran_I_dot(2) = cip.C_filter_mu * csm.state_mu_z_filter;
+  cim.mu_tran_I_dot(0) = cim.filter_mu_x.getOutput();
+  cim.mu_tran_I_dot(1) = cim.filter_mu_y.getOutput();
+  cim.mu_tran_I_dot(2) = cim.filter_mu_z.getOutput();
 
 }
 
@@ -541,61 +545,59 @@ void backstepping_geometric::compute_u1_R_d()
   cim.omega_d_in_K = vee(cim.R_d.transpose() * cim.R_d_dot);
 
   // Compute a filtered derivative of Omega_d in the desired frame.
-  cim.internal_state_omega_x_d_filter << cip.A_filter_omega_d * csm.state_omega_x_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d_in_K(0);
+  cim.filter_omega_x_d.update(cim.omega_d_in_K(0));
+  cim.filter_omega_y_d.update(cim.omega_d_in_K(1));
+  cim.filter_omega_z_d.update(cim.omega_d_in_K(2));
 
-  cim.internal_state_omega_y_d_filter << cip.A_filter_omega_d * csm.state_omega_y_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d_in_K(1);
-
-  cim.internal_state_omega_z_d_filter << cip.A_filter_omega_d * csm.state_omega_z_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d_in_K(2);
-
-  cim.omega_d_dot_in_K(0) = cip.C_filter_omega_d * csm.state_omega_x_d_filter;
-  cim.omega_d_dot_in_K(1) = cip.C_filter_omega_d * csm.state_omega_y_d_filter;
-  cim.omega_d_dot_in_K(2) = cip.C_filter_omega_d * csm.state_omega_z_d_filter;
+  cim.omega_d_dot_in_K(0) = cim.filter_omega_x_d.getOutput();
+  cim.omega_d_dot_in_K(1) = cim.filter_omega_y_d.getOutput();
+  cim.omega_d_dot_in_K(2) = cim.filter_omega_z_d.getOutput();
 }
 
 // Compute the rotational control
 void backstepping_geometric::compute_rotational_control()
 {
-    // MATLAB mapping:
-    //   Q = R_d.' * R
-    //   alpha = Q.' * Omega_d - kappa * log_Q_vee
-    //   s = omega - alpha
-    //   h = log_Q_vee - Q.' * Omega_d_dot - skew(Q.' * Omega_d) * omega
-    //       + kappa * J_inv * (omega - Q.' * Omega_d)
-    //   tau_rot = tau_baseline - K * s - Theta_aug_hat.' * [Phi; omega; h]
+    // Attitude error Q = R_d^T R and its logarithm phi = Log(Q)
+    // Virtual angular velocity alpha = Q^T Omega_d - kappa * phi, and angular velocity error s = omega - alpha
     cim.Q_backstepping = cim.R_d.transpose() * cim.Rji;
     cim.log_Q_vee = so3LogVee(cim.Q_backstepping);
     cim.q_transpose_omega_d = cim.Q_backstepping.transpose() * cim.omega_d_in_K;
     cim.alpha_backstepping = cim.q_transpose_omega_d - cip.kappa_backstepping * cim.log_Q_vee;
     cim.s_backstepping = cim.omega - cim.alpha_backstepping;
 
-    const Eigen::Matrix3d J_inv = so3JacobianInv(cim.log_Q_vee);
-    cim.h_backstepping = cim.log_Q_vee
-                          - cim.Q_backstepping.transpose() * cim.omega_d_dot_in_K
-                          - skew(cim.q_transpose_omega_d) * cim.omega
-                          + cip.kappa_backstepping * J_inv * (cim.omega - cim.q_transpose_omega_d);
+    // Time derivative of alpha in the body frame
+    //   Omega_d_dot comes from the filter in the desired frame and is transported to the body frame by Q^T
+    //   phi_dot = Jr^-1(phi) * (omega - Q^T Omega_d)
+    const Eigen::Vector3d relative_rate = cim.omega - cim.q_transpose_omega_d;
+    const Eigen::Matrix3d Jr_inv = so3RightJacobianInv(cim.log_Q_vee);
+    const Eigen::Vector3d alpha_dot = cim.Q_backstepping.transpose() * cim.omega_d_dot_in_K
+                                    + cim.q_transpose_omega_d.cross(cim.omega)
+                                    - cip.kappa_backstepping * Jr_inv * relative_rate;
 
-    cim.gyro_regressor << cim.omega(1) * cim.omega(2),
-                          cim.omega(0) * cim.omega(2),
-                          cim.omega(0) * cim.omega(1);
-
-    cim.augmented_inner_loop_regressor << cim.gyro_regressor,
-                                          cim.omega,
-                                          cim.h_backstepping;
+    // Attitude coupling: body-frame gradient of the attitude potential 0.5 * phi^T Kp phi
+    Eigen::Vector3d attitude_coupling = Jr_inv.transpose() * (cip.Kp_att * cim.log_Q_vee);
 
     if (cip.use_constraint) {
         // Barrier constraint, equations (14)--(16): h = s_max^2 - s^T M s must stay positive.
         cim.constraint_alpha = (cim.s_backstepping.transpose() * cip.M_constraint * cim.s_backstepping);
         cim.barrier_h = cip.s_max * cip.s_max - cim.constraint_alpha;
         if (cim.barrier_h <= 0.0) {
-            throw std::domain_error(
-                "Adaptive backstepping constraint violated: h(s^T M s) must remain positive.");
+            // Outside the barrier: hold the previous torque command and freeze the adaptation for this step
+            cim.Theta_hat_rot_dot.setZero();
+            FLIGHTSTACK_WARNING_THROTTLE(MsgSource::CONTROL, 1000,
+                "Backstepping constraint violated, holding the previous torque command. Barrier h =", cim.barrier_h);
+            return;
         }
         cim.V_s = cim.s_backstepping.squaredNorm() / (2.0 * cim.barrier_h);
         cim.adaptive_scale = 1.0 / cim.barrier_h;
-        cim.adaptive_metric = Eigen::Matrix3d::Identity() + cim.V_s * cip.M_constraint;
+
+        // Gradient of V_s = s^T s / (2 h) is (1 / h) * (I + 2 V_s M) * s
+        cim.adaptive_metric = Eigen::Matrix3d::Identity() + 2.0 * cim.V_s * cip.M_constraint;
+
+        // Attitude coupling seen through the barrier metric, scaled by h / s_max^2 so that the gain for small errors
+        // is unchanged. M is diagonal, so the metric is inverted componentwise.
+        attitude_coupling = (cim.barrier_h / (cip.s_max * cip.s_max))
+                          * attitude_coupling.cwiseQuotient(cim.adaptive_metric.diagonal());
     }
     else {
         // Unconstrained
@@ -606,13 +608,21 @@ void backstepping_geometric::compute_rotational_control()
         cim.adaptive_metric = Eigen::Matrix3d::Identity();
     }
 
-    // Baseline: attitude error = log_Q_vee, angular velocity error = s
-    const Eigen::Vector3d fft = inertia_matrix_q
-                                * (cim.omega.cross(inertia_matrix_q * cim.omega) - cim.omega_d_dot_in_K);
+    // Angular acceleration command, shared by the nominal torque and the inertia regressor
+    cim.h_backstepping = attitude_coupling + cip.Kd_att * cim.s_backstepping - alpha_dot;
 
-    cim.tau_rot_baseline =
-        inertia_matrix_q * (-cip.Kp_att * cim.log_Q_vee - cip.Kd_att * cim.s_backstepping)
-        + fft;
+    // Regressor: residual gyroscopic terms, linear body moments and residual inertia
+    cim.gyro_regressor << cim.omega(1) * cim.omega(2),
+                          cim.omega(0) * cim.omega(2),
+                          cim.omega(0) * cim.omega(1);
+
+    cim.augmented_inner_loop_regressor << cim.gyro_regressor,
+                                          cim.omega,
+                                          cim.h_backstepping;
+
+    // Baseline: nominal gyroscopic moment and nominal inertia times the acceleration command
+    cim.tau_rot_baseline = cim.omega.cross(inertia_matrix_q * cim.omega)
+                         - inertia_matrix_q * cim.h_backstepping;
 
     cim.tau_rot_adaptive = -cip.K_backstepping * cim.s_backstepping
                            - csm.Theta_hat_rot.transpose()

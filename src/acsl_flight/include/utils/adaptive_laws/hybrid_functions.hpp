@@ -42,7 +42,7 @@
 #define HYBRID_FUNCTIONS_HPP_
 
 #include "helper_functions.hpp"
-#include "global_helpers.hpp"
+#include "message_helpers.hpp"
 #include <utility>          // For std::pair (error norm hybrid step result)
 
 using namespace _utilities_;
@@ -162,7 +162,7 @@ inline void update_hybrid_P_summation(const Eigen::Matrix<Scalar, n, m>& e,
     // Print message if provided
     if (msg)
     {
-        FLIGHTSTACK_INFO(*msg);
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, *msg);
     }
 }
 
@@ -194,7 +194,7 @@ inline bool check_hybrid_reset_cond(const double& current_time, _hybrid_variable
     // Print message if provided
     if (msg)
     {
-        FLIGHTSTACK_INFO(*msg);
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, *msg);
     }
 
     return true;  // Indicate that the reset condition is met
@@ -245,7 +245,7 @@ inline void hybrid_reset_event(const double& current_time, const Eigen::Matrix<S
     // Print message if provided
     if (msg)
     {
-        FLIGHTSTACK_INFO(*msg);
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, *msg);
     }
   }
 }

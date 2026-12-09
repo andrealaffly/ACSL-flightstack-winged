@@ -49,6 +49,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 */
 
 #include "PID_TD.hpp"
+#include "control_law_helpers.hpp"     // Shared control law helpers
 
 namespace _quadm_{
 namespace _pid_{
@@ -89,9 +90,18 @@ void pid::read_params(const std::string& jsonFile) {
 
 // Implementing functions from controller_base
 void pid::init(){
+    // Desired attitude starts at zero so forceToEuler has a defined fallback on the first call
+    cim.eta_rot_d.setZero();
+
     // Fill up the Initial Condition
     y.fill(0.0);
     dy.fill(0.0);
+
+    // Command filters
+    cim.filter_roll_d.setMatrices(A_filter_roll_ref, B_filter_roll_ref, C_filter_roll_ref);
+    cim.filter_pitch_d.setMatrices(A_filter_pitch_ref, B_filter_pitch_ref, C_filter_pitch_ref);
+    cim.filter_roll_dot_d.setMatrices(A_filter_roll_dot_ref, B_filter_roll_dot_ref, C_filter_roll_dot_ref);
+    cim.filter_pitch_dot_d.setMatrices(A_filter_pitch_dot_ref, B_filter_pitch_dot_ref, C_filter_pitch_dot_ref);
     
     // Fill up the zeros Vector for resetting events in the Integrator
     zeros.fill(0.0);
@@ -128,10 +138,8 @@ void pid::update(double time,
     cim.omega_rot << w_x, w_y, w_z;
 
     // Assign the quaternions
-    cim.q.w() = q0;
-    cim.q.z() = q1;
-    cim.q.y() = q2;
-    cim.q.z() = q3;
+    // Eigen's constructor takes (w, x, y, z); q0 is the scalar part
+    cim.q = Eigen::Quaterniond(q0, q1, q2, q3);  
 
     // 2. Get the reference trajectory ---------------------------------------------
     ud.updateUserDefinedTrajectory(time);
@@ -163,10 +171,10 @@ void pid::assign_from_rk4()
 {
     //------------ assign after integration  ------------//
     int index = 0;
-    assignElementsToMembers(csm.state_roll_d_filter, y, index);
-    assignElementsToMembers(csm.state_pitch_d_filter, y, index);
-    assignElementsToMembers(csm.state_roll_dot_d_filter, y, index);
-    assignElementsToMembers(csm.state_pitch_dot_d_filter, y, index);
+    cim.filter_roll_d.linkStates(y, index);
+    cim.filter_pitch_d.linkStates(y, index);
+    cim.filter_roll_dot_d.linkStates(y, index);
+    cim.filter_pitch_dot_d.linkStates(y, index);
     assignElementsToMembers(csm.e_tran_pos_I, y, index);
     assignElementsToMembers(csm.e_eta_I, y, index);
 }
@@ -175,10 +183,10 @@ void pid::model([[maybe_unused]] const rk4_array<double, 14> &y, rk4_array<doubl
 {
     //------------ Fill up the dy for integration  ------------//
     int index = 0;
-    assignElementsToDxdt(cim.internal_state_roll_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_pitch_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_roll_dot_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_pitch_dot_d_filter, dy, index);
+    cim.filter_roll_d.writeStateDerivatives(dy, index);
+    cim.filter_pitch_d.writeStateDerivatives(dy, index);
+    cim.filter_roll_dot_d.writeStateDerivatives(dy, index);
+    cim.filter_pitch_dot_d.writeStateDerivatives(dy, index);
     assignElementsToDxdt(cim.e_tran_pos, dy, index);
     assignElementsToDxdt(cim.e_eta, dy, index);
 }
@@ -202,42 +210,34 @@ void pid::compute_translational_control_in_I()
 
 void pid::compute_u1_eta_d()
 {
-    // Compute the virtual forces in J
+    // Compute the virtual forces in J (body frame), for logging
     cim.mu_tran_J << cim.R_I_J * cim.mu_tran_I;
 
-    // Compute u1 - Total Thrust
-    cim.u(0) = sqrt(  pow(cim.mu_tran_J(0), 2)
-                    + pow(cim.mu_tran_J(1), 2)
-                    + pow(cim.mu_tran_J(2), 2)
-                    );
+    // Compute u1 - Total Thrust, and the desired roll and pitch from the force in I and the desired yaw.
+    // The desired yaw eta_rot_d(2) is already set in update().
+    const auto command = _attitude_commands_::forceToEuler(cim.mu_tran_I,
+                                                           cim.eta_rot_d(2),
+                                                           cim.eta_rot_d(0),
+                                                           cim.eta_rot_d(1));
+    cim.u(0) = command.thrust;
+    cim.eta_rot_d(0) = command.roll;
+    cim.eta_rot_d(1) = command.pitch;
 
-    // Compute the desired roll
-    double r1 = cim.mu_tran_J(1) / cim.u(0);
-    cim.eta_rot_d(0) = atan2(r1, sqrt(1 - pow(r1,2)));
-
-    // Compute the desired pitch
-    cim.eta_rot_d(1) = atan2( -cim.mu_tran_J(0), -cim.mu_tran_J(2) );
-
-    // Compute the internal state
-    cim.internal_state_roll_d_filter << A_filter_roll_ref * csm.state_roll_d_filter
-                                      + B_filter_roll_ref * cim.eta_rot_d(0);
-
-    cim.internal_state_pitch_d_filter << A_filter_pitch_ref * csm.state_pitch_d_filter
-                                       + B_filter_pitch_ref * cim.eta_rot_d(1);
-
-    cim.internal_state_roll_dot_d_filter << A_filter_roll_dot_ref * csm.state_roll_dot_d_filter
-                                          + B_filter_roll_dot_ref * cim.eta_rot_rate_d(0);
-
-    cim.internal_state_pitch_dot_d_filter << A_filter_pitch_dot_ref * csm.state_pitch_dot_d_filter
-                                           + B_filter_pitch_dot_ref * cim.eta_rot_rate_d(1); 
+    // Feed the desired roll and pitch to their command filters
+    cim.filter_roll_d.update(cim.eta_rot_d(0));
+    cim.filter_pitch_d.update(cim.eta_rot_d(1));
 
     // Compute the desired pitch and roll rates
-    cim.eta_rot_rate_d(0) = C_filter_roll_ref * csm.state_roll_d_filter;    
-    cim.eta_rot_rate_d(1) = C_filter_pitch_ref * csm.state_pitch_d_filter;
+    cim.eta_rot_rate_d(0) = cim.filter_roll_d.getOutput();
+    cim.eta_rot_rate_d(1) = cim.filter_pitch_d.getOutput();
+
+    // Feed the desired roll and pitch rates to their command filters
+    cim.filter_roll_dot_d.update(cim.eta_rot_rate_d(0));
+    cim.filter_pitch_dot_d.update(cim.eta_rot_rate_d(1));
 
     // Compute the desired pitch and roll acceleration
-    cim.eta_rot_acceleration_d(0) = C_filter_roll_dot_ref * csm.state_roll_dot_d_filter;
-    cim.eta_rot_acceleration_d(1) = C_filter_pitch_dot_ref * csm.state_pitch_dot_d_filter;
+    cim.eta_rot_acceleration_d(0) = cim.filter_roll_dot_d.getOutput();
+    cim.eta_rot_acceleration_d(1) = cim.filter_pitch_dot_d.getOutput();
 
 
 }
@@ -285,7 +285,7 @@ void pid::compute_normalized_thrusts()
 
 void pid::debug2terminal()
 {
-    // FLIGHTSTACK_INFO_STREAM_NO_TAG("Execution Time:", cim.alg_duration);
+    // FLIGHTSTACK_INFO_THROTTLE(MsgSource::CONTROL, 1000, "Execution Time:", cim.alg_duration);
 }
 
 void pid::run(const double time_step_rk4_) {

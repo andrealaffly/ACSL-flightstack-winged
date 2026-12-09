@@ -45,8 +45,16 @@
 #include <cstdlib>            // For std::exit
 #include <unistd.h>           // FOr usleep function
 #include "px4_defines.hpp"    // Include for the PX4_define terms in a central location
-#include "global_helpers.hpp" // Include for the flightstack global functions
+#include "message_helpers.hpp" // Include for the flightstack messages
 #include <array>              // For the motor command array in applyMotorFailure
+
+// ANSI color codes for the startup banner and the flight parameter table
+#define COLOR_BLUE "\033[1;34m"       // Blue ANSI Code
+#define COLOR_GREEN "\033[1;32m"      // Green ANSI Code
+#define COLOR_RED "\033[1;31m"        // Red ANSI Code
+#define COLOR_ORANGE "\033[38;5;214m" // Orange color using the 256-color palette
+#define COLOR_YELLOW "\033[1;33m"     // Yellow ANSI Code
+#define COLOR_RESET "\033[0m"         // Reset to default color
 
 /*********************************************************************************************************************
   FLIGHT PARAMETER defines -------> ================== DO NOT CHANGE ==================

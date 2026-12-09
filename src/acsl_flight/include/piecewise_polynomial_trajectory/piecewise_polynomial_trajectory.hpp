@@ -42,7 +42,7 @@
 
 #include "user_defined_trajectory_base.hpp" // Include for the base trajectory class
 #include "flight_params.hpp"                // Include for the flight params
-#include "global_helpers.hpp"               // Include for the flightstack global functions
+#include "message_helpers.hpp"               // Include for the flightstack global functions
 #include "global_config.hpp"                // Include for the SIMULATION_LOCKSTEP switch
 
 // SIMULATION_LOCKSTEP: pull in the lockstep trajectroy only when the switch is on.

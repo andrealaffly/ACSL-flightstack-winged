@@ -131,9 +131,9 @@ bool MocapUdpReceiverNode::logInitLogging() {
         return true;       
 
     } catch (const std::filesystem::filesystem_error& e) {
-        FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::MOCAP, "Filesystem error:", e.what());
     } catch (const std::exception& e) {
-        FLIGHTSTACK_ERROR("Exception: ", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::MOCAP, "Exception: ", e.what());
     } 
 
     return false; // IF there are errors
@@ -175,7 +175,7 @@ MocapUdpReceiverNode::MocapUdpReceiverNode(
   flight_run_log_directory(global_log_dir)
 {
   // Initialize the logging
-  if(logInitLogging()) {FLIGHTSTACK_INFO("Mocap Logger Created");};
+  if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::MOCAP, "Mocap Logger Created");};
 
   // Get the parameters
   get_params();  
@@ -188,8 +188,8 @@ void MocapUdpReceiverNode::get_params()
 
   m_port = MOCAP_PORT;
 
-  RCLCPP_INFO(get_logger(), "ip: %s", m_ip.c_str());
-  RCLCPP_INFO(get_logger(), "port: %i", m_port);
+  FLIGHTSTACK_INFO(MsgSource::MOCAP, "ip:", m_ip);
+  FLIGHTSTACK_INFO(MsgSource::MOCAP, "port:", m_port);
 }
 
 /// \brief Destructor - required to manage owned IoContext
@@ -197,7 +197,7 @@ MocapUdpReceiverNode::~MocapUdpReceiverNode()
 {
   if (m_owned_ctx) {
     m_owned_ctx->waitForExit();
-    FLIGHTSTACK_INFO("Closed Mocap Thread");
+    FLIGHTSTACK_INFO(MsgSource::MOCAP, "Closed Mocap Thread");
   }
 }
 
@@ -209,7 +209,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_configure(const lc::State & state)
 
   // Check if m_udp_driver is not null
   if (m_udp_driver) {
-    RCLCPP_INFO(get_logger(), "UDP driver is initialized.");
+    FLIGHTSTACK_INFO(MsgSource::MOCAP, "UDP driver is initialized.");
   }
 
   // Create a Sensor Data QoS profile - 285-330Hz is data frequency of MOCAP. Message every 3.51-3.03ms. 
@@ -229,13 +229,11 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_configure(const lc::State & state)
     m_udp_driver->receiver()->asyncReceive(
       std::bind(&MocapUdpReceiverNode::receiver_callback, this, std::placeholders::_1));
   } catch (const std::exception & ex) {
-    RCLCPP_ERROR(
-      get_logger(), "Error creating UDP receiver: %s:%i - %s",
-      m_ip.c_str(), m_port, ex.what());
+    FLIGHTSTACK_ERROR(MsgSource::MOCAP, "Error creating UDP receiver:", m_ip + ":" + std::to_string(m_port), "-", ex.what());
     return LNI::CallbackReturn::FAILURE;
   }
 
-  RCLCPP_DEBUG(get_logger(), "UDP receiver successfully configured.");
+  FLIGHTSTACK_DEBUG(MsgSource::MOCAP, "UDP receiver successfully configured.");
 
   return LNI::CallbackReturn::SUCCESS;
 }
@@ -246,7 +244,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_activate(const lc::State & state)
 {
   (void)state;
   mocap_publisher_->on_activate();
-  RCLCPP_DEBUG(get_logger(), "UDP receiver activated.");
+  FLIGHTSTACK_DEBUG(MsgSource::MOCAP, "UDP receiver activated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -257,7 +255,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_deactivate(const lc::State & state)
 {
   (void)state;
   mocap_publisher_->on_deactivate();
-  RCLCPP_DEBUG(get_logger(), "UDP receiver deactivated.");
+  FLIGHTSTACK_DEBUG(MsgSource::MOCAP, "UDP receiver deactivated.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -269,7 +267,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_cleanup(const lc::State & state)
   (void)state;
   m_udp_driver->receiver()->close();
   mocap_publisher_.reset();
-  RCLCPP_DEBUG(get_logger(), "UDP receiver cleaned up.");
+  FLIGHTSTACK_DEBUG(MsgSource::MOCAP, "UDP receiver cleaned up.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -278,7 +276,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_cleanup(const lc::State & state)
 LNI::CallbackReturn MocapUdpReceiverNode::on_shutdown(const lc::State & state)
 {
   (void)state;
-  RCLCPP_DEBUG(get_logger(), "UDP receiver shutting down.");
+  FLIGHTSTACK_DEBUG(MsgSource::MOCAP, "UDP receiver shutting down.");
   return LNI::CallbackReturn::SUCCESS;
 }
 
@@ -286,7 +284,7 @@ LNI::CallbackReturn MocapUdpReceiverNode::on_shutdown(const lc::State & state)
 void MocapUdpReceiverNode::debugMocapData2screen()
 {
   // Output the parsed data
-  FLIGHTSTACK_INFO("Time: ", mc_im.control_time);
+  FLIGHTSTACK_INFO(MsgSource::MOCAP, "Time: ", mc_im.control_time);
   std::cout << "Position (x, y, z): " 
             << mc_im.x << ", " 
             << mc_im.y << ", " 
@@ -315,10 +313,11 @@ void MocapUdpReceiverNode::receiver_callback(const std::vector<uint8_t> & buffer
   // Convert the buffer to a string
   std::string buffer_str(buffer.begin(), buffer.end());
 
-  // Check if the message format is valid
+  // Check the message prefix. The MOCAP software validates the packet contents before sending, so a packet
+  // with the wrong prefix is only dropped
   if (buffer_str.size() < 2 || buffer_str[0] != 'R' || buffer_str[1] != ',') {
-      FLIGHTSTACK_ERROR("Invalid message format!");
-      return; // Exit the function or handle the error accordingly
+      FLIGHTSTACK_WARNING_THROTTLE(MsgSource::MOCAP, 1000, "Dropped a MOCAP packet with an invalid format");
+      return;
   }
 
 

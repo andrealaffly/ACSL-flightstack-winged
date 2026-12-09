@@ -58,7 +58,7 @@
 
 #include "udp_driver.hpp"                         // Include for setting up the udp networking.
 #include "global_config.hpp"                      // Include this for the communication ip and port setup.
-#include "global_helpers.hpp"                     // Include for the flightstack global functions.
+#include "message_helpers.hpp"                     // Include for the flightstack global functions.
 
 #include <chrono>
 #include <memory>

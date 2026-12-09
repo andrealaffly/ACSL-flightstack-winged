@@ -97,7 +97,7 @@ std::size_t UdpSocket::send(std::vector<uint8_t> & buff)
   try {
     return m_udp_socket.send_to(asio::buffer(buff), m_remote_endpoint);
   } catch (const std::system_error & error) {
-    RCLCPP_ERROR_STREAM(rclcpp::get_logger("UdpSocket::send"), error.what());
+    FLIGHTSTACK_ERROR(MsgSource::UDP, "UdpSocket::send:", error.what());
     return -1;
   }
 }
@@ -114,7 +114,7 @@ size_t UdpSocket::receive(std::vector<uint8_t> & buff)
     error);
 
   if (error && error != asio::error::message_size) {
-    RCLCPP_ERROR_STREAM(rclcpp::get_logger("UdpSocket::receive"), error.message());
+    FLIGHTSTACK_ERROR(MsgSource::UDP, "UdpSocket::receive:", error.message());
     return -1;
   }
   return len;
@@ -148,7 +148,7 @@ void UdpSocket::asyncSendHandler(
 {
   (void)bytes_transferred;
   if (error) {
-    RCLCPP_ERROR_STREAM(rclcpp::get_logger("UdpSocket::asyncSendHandler"), error.message());
+    FLIGHTSTACK_ERROR(MsgSource::UDP, "UdpSocket::asyncSendHandler:", error.message());
   }
 }
 
@@ -158,7 +158,7 @@ void UdpSocket::asyncReceiveHandler(
 {
   (void)bytes_transferred;
   if (error) {
-    RCLCPP_ERROR_STREAM(rclcpp::get_logger("UdpSocket::asyncReceiveHandler"), error.message());
+    FLIGHTSTACK_ERROR(MsgSource::UDP, "UdpSocket::asyncReceiveHandler:", error.message());
     return;
   }
 
@@ -202,10 +202,10 @@ void UdpSocket::open()
   try {
     m_udp_socket.open(udp::v4());
     m_udp_socket.set_option(udp::socket::reuse_address(true));
-    FLIGHTSTACK_INFO("Socket receive is open");
+    FLIGHTSTACK_INFO(MsgSource::UDP, "Socket receive is open");
   } catch (const std::exception& e) {
       // Handle the exception
-      FLIGHTSTACK_ERROR("An error occurred while opening or setting options for m_udp_socket: ", e.what());
+      FLIGHTSTACK_FATAL(MsgSource::UDP, "An error occurred while opening or setting options for m_udp_socket: ", e.what());
       // Optionally, perform cleanup or take appropriate action
   }
 }
@@ -215,7 +215,7 @@ void UdpSocket::close()
   asio::error_code error;
   m_udp_socket.close(error);
   if (error) {
-    RCLCPP_ERROR_STREAM(rclcpp::get_logger("UdpSocket::close"), error.message());
+    FLIGHTSTACK_ERROR(MsgSource::UDP, "UdpSocket::close:", error.message());
   }
 }
 
@@ -228,10 +228,10 @@ void UdpSocket::bind()
 {
   try {
     m_udp_socket.bind(m_host_endpoint);
-    FLIGHTSTACK_INFO("Socket receive is bound");
+    FLIGHTSTACK_INFO(MsgSource::UDP, "Socket receive is bound");
   } catch (const std::exception& e) {
       // Handle the exception
-      FLIGHTSTACK_ERROR("An error occurred while binding m_udp_socket ", e.what());
+      FLIGHTSTACK_FATAL(MsgSource::UDP, "An error occurred while binding m_udp_socket ", e.what());
       // Optionally, perform cleanup or take appropriate action
   }
 }

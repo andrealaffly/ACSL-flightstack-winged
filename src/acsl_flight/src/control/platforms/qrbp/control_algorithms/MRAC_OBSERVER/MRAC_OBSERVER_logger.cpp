@@ -54,12 +54,13 @@ namespace _mrac_observer_{
 
 mrac_observer_logger::mrac_observer_logger(controller_internal_members* cim, controller_integrated_state_members* csm, 
                                            observer_internal_members* oim, observer_integrated_state_members* osm,
+                                           differentiator_internal_members* dim, differentiator_integrated_state_members* dsm,
                                           Eigen::Vector<float, 8>* control_input, const std::string & controller_log_dir_) : 
-                                          CIM(cim), CSM(csm), OIM(oim), OSM(osm), cntrl_input(control_input), 
+                                          CIM(cim), CSM(csm), OIM(oim), OSM(osm), DIM(dim), DSM(dsm), cntrl_input(control_input), 
                                           flight_run_log_directory(controller_log_dir_)
 {
     // Initalize the logging from blacksbox class.
-    if(logInitLogging()) {FLIGHTSTACK_INFO("mrac observer Logger Created");};
+    if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::LOGGER, "mrac observer Logger Created");};
 }
 
 
@@ -219,6 +220,123 @@ void mrac_observer_logger::logInitHeaders() {
         generateMatrixHeaders(oss, "K_hat_r_rotational", CSM->K_hat_r_rot, "[-]");
         generateMatrixHeaders(oss, "Theta_hat_rotational", CSM->Theta_hat_rot, "[-]");
 
+        // Observer and differentiator estimates
+        oss << "MRAO estimated x [m], "
+            << "MRAO estimated y [m], "
+            << "MRAO estimated z [m], "
+            << "MRAO estimated vx [m/s], "
+            << "MRAO estimated vy [m/s], "
+            << "MRAO estimated vz [m/s], "
+            << "2L MRAO estimated x [m], "
+            << "2L MRAO estimated y [m], "
+            << "2L MRAO estimated z [m], "
+            << "2L MRAO estimated vx [m/s], "
+            << "2L MRAO estimated vy [m/s], "
+            << "2L MRAO estimated vz [m/s], "
+            << "VS MRAO estimated x [m], "
+            << "VS MRAO estimated y [m], "
+            << "VS MRAO estimated z [m], "
+            << "VS MRAO estimated vx [m/s], "
+            << "VS MRAO estimated vy [m/s], "
+            << "VS MRAO estimated vz [m/s], "
+            << "VS 2L MRAO estimated x [m], "
+            << "VS 2L MRAO estimated y [m], "
+            << "VS 2L MRAO estimated z [m], "
+            << "VS 2L MRAO estimated vx [m/s], "
+            << "VS 2L MRAO estimated vy [m/s], "
+            << "VS 2L MRAO estimated vz [m/s], "
+            << "VS MRAO rho [N], "
+            << "VS MRAO beta x [N], "
+            << "VS MRAO beta y [N], "
+            << "VS MRAO beta z [N], "
+            << "VS 2L MRAO rho [N], "
+            << "VS 2L MRAO beta x [N], "
+            << "VS 2L MRAO beta y [N], "
+            << "VS 2L MRAO beta z [N], "
+            << "proj_op_activated_K_hat_y_mrao [-], "
+            << "proj_op_activated_Theta_hat_mrao [-], "
+            << "proj_op_activated_K_hat_y_2l_mrao [-], "
+            << "proj_op_activated_Theta_hat_2l_mrao [-], "
+            << "proj_op_activated_K_hat_g_y_2l_mrao [-], "
+            << "proj_op_activated_K_hat_y_vs_mrao [-], "
+            << "proj_op_activated_Theta_hat_vs_mrao [-], "
+            << "proj_op_activated_K_hat_y_vs_2l_mrao [-], "
+            << "proj_op_activated_Theta_hat_vs_2l_mrao [-], "
+            << "proj_op_activated_K_hat_g_y_vs_2l_mrao [-], "
+            << "MRAD estimated int phi [rad s], "
+            << "MRAD estimated int theta [rad s], "
+            << "MRAD estimated int psi [rad s], "
+            << "MRAD estimated phi [rad], "
+            << "MRAD estimated theta [rad], "
+            << "MRAD estimated psi [rad], "
+            << "2L MRAD estimated int phi [rad s], "
+            << "2L MRAD estimated int theta [rad s], "
+            << "2L MRAD estimated int psi [rad s], "
+            << "2L MRAD estimated phi [rad], "
+            << "2L MRAD estimated theta [rad], "
+            << "2L MRAD estimated psi [rad], "
+            << "VS MRAD estimated int phi [rad s], "
+            << "VS MRAD estimated int theta [rad s], "
+            << "VS MRAD estimated int psi [rad s], "
+            << "VS MRAD estimated phi [rad], "
+            << "VS MRAD estimated theta [rad], "
+            << "VS MRAD estimated psi [rad], "
+            << "VS 2L MRAD estimated int phi [rad s], "
+            << "VS 2L MRAD estimated int theta [rad s], "
+            << "VS 2L MRAD estimated int psi [rad s], "
+            << "VS 2L MRAD estimated phi [rad], "
+            << "VS 2L MRAD estimated theta [rad], "
+            << "VS 2L MRAD estimated psi [rad], "
+            << "MRAD estimated phi rate [rad/s], "
+            << "MRAD estimated theta rate [rad/s], "
+            << "MRAD estimated psi rate [rad/s], "
+            << "2L MRAD estimated phi rate [rad/s], "
+            << "2L MRAD estimated theta rate [rad/s], "
+            << "2L MRAD estimated psi rate [rad/s], "
+            << "VS MRAD estimated phi rate [rad/s], "
+            << "VS MRAD estimated theta rate [rad/s], "
+            << "VS MRAD estimated psi rate [rad/s], "
+            << "VS 2L MRAD estimated phi rate [rad/s], "
+            << "VS 2L MRAD estimated theta rate [rad/s], "
+            << "VS 2L MRAD estimated psi rate [rad/s], "
+            << "Phi rate [rad/s], "
+            << "Theta rate [rad/s], "
+            << "Psi rate [rad/s], "
+            << "Psi unwrapped [rad], "
+            << "proj_op_activated_K_hat_y_mrad [-], "
+            << "proj_op_activated_Theta_hat_mrad [-], "
+            << "proj_op_activated_K_hat_y_2l_mrad [-], "
+            << "proj_op_activated_Theta_hat_2l_mrad [-], "
+            << "proj_op_activated_K_hat_g_y_2l_mrad [-], "
+            << "proj_op_activated_K_hat_y_vs_mrad [-], "
+            << "proj_op_activated_Theta_hat_vs_mrad [-], "
+            << "proj_op_activated_K_hat_y_vs_2l_mrad [-], "
+            << "proj_op_activated_Theta_hat_vs_2l_mrad [-], "
+            << "proj_op_activated_K_hat_g_y_vs_2l_mrad [-], "
+            ;
+
+        // Observer and differentiator adaptive gains
+        generateMatrixHeaders(oss, "K_hat_y_mrao", OSM->K_hat_y_mrao, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_mrao", OSM->Theta_hat_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_2l_mrao", OSM->K_hat_y_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_2l_mrao", OSM->Theta_hat_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_g_y_2l_mrao", OSM->K_hat_g_y_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_vs_mrao", OSM->K_hat_y_vs_mrao, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_vs_mrao", OSM->Theta_hat_vs_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_vs_2l_mrao", OSM->K_hat_y_vs_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_vs_2l_mrao", OSM->Theta_hat_vs_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_g_y_vs_2l_mrao", OSM->K_hat_g_y_vs_2l_mrao, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_mrad", DSM->K_hat_y_mrad, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_mrad", DSM->Theta_hat_mrad, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_2l_mrad", DSM->K_hat_y_2l_mrad, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_2l_mrad", DSM->Theta_hat_2l_mrad, "[-]");
+        generateMatrixHeaders(oss, "K_hat_g_y_2l_mrad", DSM->K_hat_g_y_2l_mrad, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_vs_mrad", DSM->K_hat_y_vs_mrad, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_vs_mrad", DSM->Theta_hat_vs_mrad, "[-]");
+        generateMatrixHeaders(oss, "K_hat_y_vs_2l_mrad", DSM->K_hat_y_vs_2l_mrad, "[-]");
+        generateMatrixHeaders(oss, "Theta_hat_vs_2l_mrad", DSM->Theta_hat_vs_2l_mrad, "[-]");
+        generateMatrixHeaders(oss, "K_hat_g_y_vs_2l_mrad", DSM->K_hat_g_y_vs_2l_mrad, "[-]");
+
         BOOST_LOG(logger_logdata) << oss.str();
 }
 
@@ -287,7 +405,7 @@ bool mrac_observer_logger::logInitLogging() {
         std::string params_target_file = params_target_ss.str();
 
         if (!std::filesystem::exists(params_source_file)) {
-            FLIGHTSTACK_ERROR("MAIN PARAMS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "MAIN PARAMS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(params_source_file)) {
@@ -301,7 +419,7 @@ bool mrac_observer_logger::logInitLogging() {
         std::string gains_target_file = gains_target_ss.str();
 
         if (!std::filesystem::exists(gains_source_file)) {
-            FLIGHTSTACK_ERROR("GAINS FILE NOT PRESENT");
+            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "GAINS FILE NOT PRESENT");
         }
 
         if (std::filesystem::exists(gains_source_file)) {
@@ -312,9 +430,9 @@ bool mrac_observer_logger::logInitLogging() {
         return true;       
 
     } catch (const std::filesystem::filesystem_error& e) {
-        FLIGHTSTACK_ERROR("Filesystem error:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Filesystem error:", e.what());
     } catch (const std::exception& e) {
-        FLIGHTSTACK_ERROR("Exception:", e.what());
+        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Exception:", e.what());
     } 
 
     return false; // IF there are errors
@@ -476,6 +594,123 @@ void mrac_observer_logger::logLogData() {
         appendEigenData(oss, CSM->K_hat_x_rot);
         appendEigenData(oss, CSM->K_hat_r_rot);
         appendEigenData(oss, CSM->Theta_hat_rot);
+
+        // Observer and differentiator estimates
+        oss << OSM->x_hat_mrao(0) << ", "
+            << OSM->x_hat_mrao(1) << ", "
+            << OSM->x_hat_mrao(2) << ", "
+            << OSM->x_hat_mrao(3) << ", "
+            << OSM->x_hat_mrao(4) << ", "
+            << OSM->x_hat_mrao(5) << ", "
+            << OSM->x_hat_2l_mrao(0) << ", "
+            << OSM->x_hat_2l_mrao(1) << ", "
+            << OSM->x_hat_2l_mrao(2) << ", "
+            << OSM->x_hat_2l_mrao(3) << ", "
+            << OSM->x_hat_2l_mrao(4) << ", "
+            << OSM->x_hat_2l_mrao(5) << ", "
+            << OSM->x_hat_vs_mrao(0) << ", "
+            << OSM->x_hat_vs_mrao(1) << ", "
+            << OSM->x_hat_vs_mrao(2) << ", "
+            << OSM->x_hat_vs_mrao(3) << ", "
+            << OSM->x_hat_vs_mrao(4) << ", "
+            << OSM->x_hat_vs_mrao(5) << ", "
+            << OSM->x_hat_vs_2l_mrao(0) << ", "
+            << OSM->x_hat_vs_2l_mrao(1) << ", "
+            << OSM->x_hat_vs_2l_mrao(2) << ", "
+            << OSM->x_hat_vs_2l_mrao(3) << ", "
+            << OSM->x_hat_vs_2l_mrao(4) << ", "
+            << OSM->x_hat_vs_2l_mrao(5) << ", "
+            << OIM->rho_vs_mrao << ", "
+            << OIM->beta_vs_mrao(0) << ", "
+            << OIM->beta_vs_mrao(1) << ", "
+            << OIM->beta_vs_mrao(2) << ", "
+            << OIM->rho_vs_2l_mrao << ", "
+            << OIM->beta_vs_2l_mrao(0) << ", "
+            << OIM->beta_vs_2l_mrao(1) << ", "
+            << OIM->beta_vs_2l_mrao(2) << ", "
+            << OIM->proj_op_activated_K_hat_y_mrao << ", "
+            << OIM->proj_op_activated_Theta_hat_mrao << ", "
+            << OIM->proj_op_activated_K_hat_y_2l_mrao << ", "
+            << OIM->proj_op_activated_Theta_hat_2l_mrao << ", "
+            << OIM->proj_op_activated_K_hat_g_y_2l_mrao << ", "
+            << OIM->proj_op_activated_K_hat_y_vs_mrao << ", "
+            << OIM->proj_op_activated_Theta_hat_vs_mrao << ", "
+            << OIM->proj_op_activated_K_hat_y_vs_2l_mrao << ", "
+            << OIM->proj_op_activated_Theta_hat_vs_2l_mrao << ", "
+            << OIM->proj_op_activated_K_hat_g_y_vs_2l_mrao << ", "
+            << DSM->x_hat_mrad(0) << ", "
+            << DSM->x_hat_mrad(1) << ", "
+            << DSM->x_hat_mrad(2) << ", "
+            << DSM->x_hat_mrad(3) << ", "
+            << DSM->x_hat_mrad(4) << ", "
+            << DSM->x_hat_mrad(5) << ", "
+            << DSM->x_hat_2l_mrad(0) << ", "
+            << DSM->x_hat_2l_mrad(1) << ", "
+            << DSM->x_hat_2l_mrad(2) << ", "
+            << DSM->x_hat_2l_mrad(3) << ", "
+            << DSM->x_hat_2l_mrad(4) << ", "
+            << DSM->x_hat_2l_mrad(5) << ", "
+            << DSM->x_hat_vs_mrad(0) << ", "
+            << DSM->x_hat_vs_mrad(1) << ", "
+            << DSM->x_hat_vs_mrad(2) << ", "
+            << DSM->x_hat_vs_mrad(3) << ", "
+            << DSM->x_hat_vs_mrad(4) << ", "
+            << DSM->x_hat_vs_mrad(5) << ", "
+            << DSM->x_hat_vs_2l_mrad(0) << ", "
+            << DSM->x_hat_vs_2l_mrad(1) << ", "
+            << DSM->x_hat_vs_2l_mrad(2) << ", "
+            << DSM->x_hat_vs_2l_mrad(3) << ", "
+            << DSM->x_hat_vs_2l_mrad(4) << ", "
+            << DSM->x_hat_vs_2l_mrad(5) << ", "
+            << DIM->x_hat_mrad_dot(3) << ", "
+            << DIM->x_hat_mrad_dot(4) << ", "
+            << DIM->x_hat_mrad_dot(5) << ", "
+            << DIM->x_hat_2l_mrad_dot(3) << ", "
+            << DIM->x_hat_2l_mrad_dot(4) << ", "
+            << DIM->x_hat_2l_mrad_dot(5) << ", "
+            << DIM->x_hat_vs_mrad_dot(3) << ", "
+            << DIM->x_hat_vs_mrad_dot(4) << ", "
+            << DIM->x_hat_vs_mrad_dot(5) << ", "
+            << DIM->x_hat_vs_2l_mrad_dot(3) << ", "
+            << DIM->x_hat_vs_2l_mrad_dot(4) << ", "
+            << DIM->x_hat_vs_2l_mrad_dot(5) << ", "
+            << CIM->eta_rot_rate(0) << ", "
+            << CIM->eta_rot_rate(1) << ", "
+            << CIM->eta_rot_rate(2) << ", "
+            << CIM->eta_rot_unwrapped(2) << ", "
+            << DIM->proj_op_activated_K_hat_y_mrad << ", "
+            << DIM->proj_op_activated_Theta_hat_mrad << ", "
+            << DIM->proj_op_activated_K_hat_y_2l_mrad << ", "
+            << DIM->proj_op_activated_Theta_hat_2l_mrad << ", "
+            << DIM->proj_op_activated_K_hat_g_y_2l_mrad << ", "
+            << DIM->proj_op_activated_K_hat_y_vs_mrad << ", "
+            << DIM->proj_op_activated_Theta_hat_vs_mrad << ", "
+            << DIM->proj_op_activated_K_hat_y_vs_2l_mrad << ", "
+            << DIM->proj_op_activated_Theta_hat_vs_2l_mrad << ", "
+            << DIM->proj_op_activated_K_hat_g_y_vs_2l_mrad << ", "
+            ;
+
+        // Observer and differentiator adaptive gains
+        appendEigenData(oss, OSM->K_hat_y_mrao);
+        appendEigenData(oss, OSM->Theta_hat_mrao);
+        appendEigenData(oss, OSM->K_hat_y_2l_mrao);
+        appendEigenData(oss, OSM->Theta_hat_2l_mrao);
+        appendEigenData(oss, OSM->K_hat_g_y_2l_mrao);
+        appendEigenData(oss, OSM->K_hat_y_vs_mrao);
+        appendEigenData(oss, OSM->Theta_hat_vs_mrao);
+        appendEigenData(oss, OSM->K_hat_y_vs_2l_mrao);
+        appendEigenData(oss, OSM->Theta_hat_vs_2l_mrao);
+        appendEigenData(oss, OSM->K_hat_g_y_vs_2l_mrao);
+        appendEigenData(oss, DSM->K_hat_y_mrad);
+        appendEigenData(oss, DSM->Theta_hat_mrad);
+        appendEigenData(oss, DSM->K_hat_y_2l_mrad);
+        appendEigenData(oss, DSM->Theta_hat_2l_mrad);
+        appendEigenData(oss, DSM->K_hat_g_y_2l_mrad);
+        appendEigenData(oss, DSM->K_hat_y_vs_mrad);
+        appendEigenData(oss, DSM->Theta_hat_vs_mrad);
+        appendEigenData(oss, DSM->K_hat_y_vs_2l_mrad);
+        appendEigenData(oss, DSM->Theta_hat_vs_2l_mrad);
+        appendEigenData(oss, DSM->K_hat_g_y_vs_2l_mrad);
 
     BOOST_LOG(logger_logdata) << oss.str();
 }

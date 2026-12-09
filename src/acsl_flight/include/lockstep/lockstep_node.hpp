@@ -58,7 +58,7 @@
 #include "acsl_lockstep_interfaces/srv/trajectory.hpp"  // Lockstep trajectory upload service
 
 #include "flight_params.hpp"                            // Include for the flight params (controller constructor)
-#include "global_helpers.hpp"                           // Include for the flightstack print functions
+#include "message_helpers.hpp"                           // Include for the flightstack print functions
 #include "global_config.hpp"                            // Include for SIMULATION_LOCKSTEP
 #include "control_config.hpp"                           // Include for _picked_controller_, platform_of_choice, controller_of_choice
 #include "lockstep_trajectory.hpp"                      // Include for lockstep_reference_store and the trajectory cache

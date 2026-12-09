@@ -59,7 +59,7 @@
 #include "udp_driver.hpp"                         // Include for setting up the udp networking.
 #include "global_config.hpp"                      // Include this for the communication ip and port setup.
 #include "px4_defines.hpp"                        // Include for the PX4_define terms in a central location.            
-#include "global_helpers.hpp"                     // Include for the flightstack global functions
+#include "message_helpers.hpp"                     // Include for the flightstack global functions
 
 #include <chrono>
 #include <memory>

@@ -29,14 +29,16 @@
  * For info:    Andrea L'Afflitto 
  *              a.lafflitto@vt.edu
  * 
- * Description: MRAC with angular veocities for the QRBP. Inherits 
+ * Description: MRAC with angular velocities for the QRBP. Inherits 
  *              controller_base class for the basic functionality 
  *              that is to be used for all control algorithms.
- *              Has the implementation of an observer to estimate 
- *              the outerloop position by measuring the velocity.
- *              Has the implementation of an observer to differentiate
- *              the desired euler angles to get the desired angular
- *              rates for the inner loop control.
+ *              Runs, alongside the controller, four adaptive observers
+ *              (MRAO, VS MRAO, 2L MRAO, VS 2L MRAO) that estimate the
+ *              position and velocity from the measured velocity, and four
+ *              adaptive differentiators (MRAD, VS MRAD, 2L MRAD, VS 2L MRAD)
+ *              that estimate the Euler angle rates from the measured Euler
+ *              angles. Their estimates are logged and do not enter the
+ *              control law.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -68,7 +70,10 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 202 // <---- Needs to be modified based on the number of states in the observer
+#define NSI 202
+
+// Define the number of observer (138) and differentiator (129) states, integrated separately from the controller
+#define NSE 267
 
 namespace _qrbp_{
 namespace _mrac_observer_{
@@ -137,6 +142,19 @@ class mrac_observer : public controller_base
         // Create a RungeKutta-Cash-Karp54 object
         boost::numeric::odeint::runge_kutta_cash_karp54<rk4_array<double, NSI>> rk54;
 
+        // Define the observer and differentiator state vector
+        rk4_array<double, NSE> y_est;
+
+        // Define the observer and differentiator model, evaluated at each Runge-Kutta stage
+        void estimator_model(const rk4_array<double, NSE> &y, rk4_array<double, NSE> &dy, double t);
+
+        // Create a RungeKutta object for the observers and differentiators
+        boost::numeric::odeint::runge_kutta4<rk4_array<double, NSE>> rk4_est;
+
+        // Longest integration step of the observers and differentiators [s]. Their fastest mode, about -480 1/s
+        // (2L MRAO), is stable with RK4 for steps shorter than 2.78/480 s
+        static constexpr double ESTIMATOR_MAX_STEP = 0.0025;
+
         // Define the internal parameter members of the controller 
         controller_internal_paramters cip;
 
@@ -152,8 +170,23 @@ class mrac_observer : public controller_base
         // Define the internal members of the observer
         observer_internal_members oim;
 
-        // Definet the internal integrated state members of the observer
+        // Define the internal integrated state members of the observer
         observer_integrated_state_members osm;
+
+        // Define the internal parameter members of the differentiator
+        differentiator_internal_paramters dip;
+
+        // Define the internal members of the differentiator
+        differentiator_internal_members dim;
+
+        // Define the internal integrated state members of the differentiator
+        differentiator_integrated_state_members dsm;
+
+        // Yaw unwrapping state for the differentiators
+        SimplePsiUnwrapState psiState;
+
+        // True once the observer and differentiator states start at the measured states
+        bool estimators_initialized = false;
 
     private:
         // Function to compute the outer loop regressor vector
@@ -173,6 +206,28 @@ class mrac_observer : public controller_base
 
         // Function to compute the normalized thrust
         void compute_normalized_thrusts();
+
+        // Function to compute the adaptive observer dynamics for the given observer states
+        void observe_outerloop(const observer_integrated_state_members& s, observer_internal_members& m);
+
+        // Function to compute the adaptive differentiator dynamics for the given differentiator states
+        void differentiate_innerloop(const differentiator_integrated_state_members& s,
+                                     differentiator_internal_members& m);
+
+        // Function to integrate the observers and differentiators over one controller step
+        void integrate_estimators(const double time_step);
+
+        // Function to start the observer and differentiator states at the measured states and initial gains
+        void initialize_estimators();
+
+        // Functions to read and write the observer and differentiator states in their state vector
+        void unpack_estimator_states(rk4_array<double, NSE>& y, observer_integrated_state_members& o,
+                                     differentiator_integrated_state_members& d);
+        void pack_estimator_states(observer_integrated_state_members& o, differentiator_integrated_state_members& d,
+                                   rk4_array<double, NSE>& y);
+
+        // Function to unwrap the yaw angle incrementally
+        double unwrapPsiSimple(double psi_wrapped, SimplePsiUnwrapState &state);
 
         // Assign the values from rk4 to controller internal members
         void assign_from_rk4();

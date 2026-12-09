@@ -45,6 +45,8 @@
 #include <algorithm>
 #include <functional>
 #include <atomic>
+#include <cmath>
+#include <cstdint>
 
 #include <Eigen/Dense>                        // For quaternion operation
 
@@ -53,8 +55,10 @@
 #include "px4_msgs/msg/vehicle_odometry.hpp"
 #include "vehicle_class.hpp"
 #include "flight_params.hpp"
+#include "message_helpers.hpp"                // Include for the flightstack messages
 
 using namespace Eigen;
+using namespace _flightstack_;
 
 namespace _read_pix_
 {
@@ -143,6 +147,13 @@ private:
 
   // Euler Roll Pitch Yaw for computation
   std::array<double, 3> EulerRPY;
+
+  // EKF2 reset counter of the previous message, to report estimator resets
+  uint8_t last_reset_counter = 0;
+  bool reset_counter_received = false;
+
+  // Returns true if every field used by the flight stack is finite
+  static bool isOdometryFinite(const px4_msgs::msg::VehicleOdometry& msg);
 
 };
 

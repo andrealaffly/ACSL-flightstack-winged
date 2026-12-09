@@ -44,9 +44,6 @@ namespace _control_
     controlNode::controlNode(vehicle_states* d, flight_params* p, const std::string & global_log_dir)
     : rclcpp::Node("control_node"), vehicle_ptr(d), flight_params_ptr(p), controller_(p, global_log_dir)
     {
-        /// Set offboard flag to 0.
-        offboard_flag_ = 0; 
-
         using std::placeholders::_1;
 
         /// Declare the parameter for the control period in milliseconds
@@ -72,11 +69,18 @@ namespace _control_
             10);
 
 
+        /// Creation of the vehicle status subscriber (arming state and flight mode of PX4)
+        rmw_qos_profile_t status_qos_profile = rmw_qos_profile_sensor_data;
+        auto status_qos = rclcpp::QoS(rclcpp::QoSInitialization(status_qos_profile.history, 5), status_qos_profile);
+        subscription_vehicle_status_ = create_subscription<px4_msgs::msg::VehicleStatus>(
+            "/fmu/out/vehicle_status", status_qos,
+            std::bind(&controlNode::vehicle_status_callback, this, _1));
+
         /// Get the initial time stamp after the setup is done for more accuracy
         timestamp_initial_ = this->get_clock()->now().seconds();     
 
         /// Print that control node started at initial timestamp
-        RCLCPP_INFO(this->get_logger(), "CONTROL NODE STARTED AT ROS2 NODE TIME: %lu", timestamp_initial_.load());
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, "CONTROL NODE STARTED AT ROS2 NODE TIME:", timestamp_initial_.load());
     }
 
     /***********************************************************************************************/
@@ -91,7 +95,7 @@ namespace _control_
         vehicle_ptr->set_controltime(time_current_);
 
         // Output the time to the screen
-        FLIGHTSTACK_INFO_STREAM_NO_TAG("t:", time_current_, 1000);
+        FLIGHTSTACK_STATUS_THROTTLE(1000, "t:", time_current_);
 
     }
 
@@ -121,15 +125,13 @@ namespace _control_
     {
         publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM, ARM_ACSL_VEH);
 
-        RCLCPP_INFO(this->get_logger(), "Arm command sent");
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, "Arm command sent");
     }
 
     /// Function to disarm the vehicle
     void controlNode::disarm()
     {
         publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM, DISARM_ACSL_VEH);
-
-        if(!disarm_info_bool_) { RCLCPP_INFO(this->get_logger(), "Disarm command send"); disarm_info_bool_ = true;}
     }
 
     /// Function to publish offboard control mode
@@ -200,114 +202,181 @@ namespace _control_
 
 
     /***********************************************************************************************/
+    /*                                  PX4 STATUS                                                 */
+    /***********************************************************************************************/
+    void controlNode::vehicle_status_callback(const px4_msgs::msg::VehicleStatus::UniquePtr msg)
+    {
+        px4_arming_state_ = msg->arming_state;
+        px4_nav_state_ = msg->nav_state;
+        px4_status_received_ = true;
+    }
+
+    bool controlNode::px4ArmedInOffboard() const
+    {
+        return px4_status_received_ &&
+               px4_arming_state_ == px4_msgs::msg::VehicleStatus::ARMING_STATE_ARMED &&
+               px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_OFFBOARD;
+    }
+
+    bool controlNode::px4Disarmed() const
+    {
+        return px4_status_received_ && px4_arming_state_ == px4_msgs::msg::VehicleStatus::ARMING_STATE_DISARMED;
+    }
+
+    bool controlNode::px4InManualMode() const
+    {
+        return px4_status_received_ && px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_MANUAL;
+    }
+
+    /***********************************************************************************************/
+    /*                                  MOTOR COMMANDS                                             */
+    /***********************************************************************************************/
+    void controlNode::publish_zero_motors()
+    {
+        const float zero = get_zero_thrust();
+        publish_actuator_motors(zero, zero, zero, zero, zero, zero, zero, zero);
+    }
+
+    void controlNode::publish_idle_motors()
+    {
+        if constexpr (_config_param_::PUBLISH_ACTUATOR)
+        {
+            // Minimum thrust on the motors the platform uses (motors_in_use, control_config.hpp)
+            auto idle = [this](int motor) {
+                return motor <= motors_in_use ? get_min_thrust() : get_zero_thrust();
+            };
+            publish_actuator_motors(idle(1), idle(2), idle(3), idle(4),
+                                    idle(5), idle(6), idle(7), idle(8));
+        }
+        else
+        {
+            publish_zero_motors();
+        }
+    }
+
+    /***********************************************************************************************/
+    /*                                  MISSION STATE MACHINE                                      */
+    /***********************************************************************************************/
+    const char* controlNode::missionStateName(MissionState state)
+    {
+        switch (state)
+        {
+            case MissionState::PREARM:        return "PREARM";
+            case MissionState::IDLE:          return "IDLE";
+            case MissionState::FLIGHT:        return "FLIGHT";
+            case MissionState::DISARMING:     return "DISARMING";
+            case MissionState::RETURN_MANUAL: return "RETURN_MANUAL";
+            case MissionState::DONE:          return "DONE";
+        }
+        return "UNKNOWN";
+    }
+
+    void controlNode::setMissionState(MissionState next_state)
+    {
+        mission_state_ = next_state;
+
+        // The first command of the new state is sent immediately
+        last_command_time_ = time_current_ - COMMAND_RETRY_PERIOD_S;
+
+        FLIGHTSTACK_INFO(MsgSource::CONTROL, "Mission state:", missionStateName(next_state),
+                         "at t [s]:", time_current_.load());
+    }
+
+    bool controlNode::commandRetryDue()
+    {
+        if (time_current_ - last_command_time_ < COMMAND_RETRY_PERIOD_S)
+        {
+            return false;
+        }
+        last_command_time_ = time_current_;
+        return true;
+    }
+
+    /***********************************************************************************************/
     /*                                  MAIN CONTROL LOOP                                          */
     /***********************************************************************************************/
-    /// Definition of the run loop
+    /// Runs every controller_rate milliseconds. See the mission state machine in control.hpp.
     void controlNode::run()
     {
         /// Update the current time at the beginning of every loop
         updateCurrentTime();
+        const double t = time_current_;
 
-        // Debug to screen function
-        // debug2screen();
-
-        // Main control loop state machine logic
-        switch (offboard_flag_) 
+        switch (mission_state_)
         {
-            case 0: // Logic before arm time
-                if (time_current_ > flight_params_ptr->arm_time) {
-                    // Change to Offboard mode
-                    this->publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_DO_SET_MODE, 
-                                                            ENABLE_CUSTOM_MODE, CUSTOM_MAIN_MODE_OFFBOARD);
-                    // Arm the vehicle
-                    this->arm();
+            case MissionState::PREARM:
+                // Heartbeat from startup, so that PX4 accepts the switch to offboard at arm_time
+                publish_offboard_control_mode();
+                publish_zero_motors();
 
-                    // Publish a control message to keep the pixhawk satisfied for a constant offboard signal
-                    publish_offboard_control_mode();
-                    publish_actuator_motors(get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust(),
-                                            get_zero_thrust());
-
-                    // Change the state machine to state 1
-                    offboard_flag_ = 1;                    
-                }
-                break;
-            // -------------------------------------------------------------
-            case 1: // Logic after arm time and before start time
-                if (time_current_ > flight_params_ptr->arm_time && time_current_ < flight_params_ptr->start_time)
+                if (t >= flight_params_ptr->arm_time)
                 {
-                    // Publish least motor spin on the motors the platform uses (motors_in_use, control_config.hpp)
-                    publish_offboard_control_mode();
-
-                    if constexpr (_config_param_::PUBLISH_ACTUATOR)
-                    {
-                        auto idle = [this](int motor) {
-                            return motor <= motors_in_use ? get_min_thrust() : get_zero_thrust();
-                        };
-                        publish_actuator_motors(idle(1), idle(2), idle(3), idle(4),
-                                                idle(5), idle(6), idle(7), idle(8));
-                    }
-                    else
-                    {
-                        publish_actuator_motors(get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust(),
-                                                get_zero_thrust());
-                    }
-
-                } else if (time_current_ > flight_params_ptr->start_time) {
-                    // Change the state machine to state 2
-                    offboard_flag_ = 2;
+                    publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_DO_SET_MODE,
+                                            ENABLE_CUSTOM_MODE, CUSTOM_MAIN_MODE_OFFBOARD);
+                    arm();
+                    setMissionState(MissionState::IDLE);
                 }
                 break;
-            // -------------------------------------------------------------
-            case 2: // Logic after start time
-                // Compute and publish the control command.
+
+            case MissionState::IDLE:
+                publish_offboard_control_mode();
+                publish_idle_motors();
+
+                if (t >= flight_params_ptr->start_time)
+                {
+                    // Report only: the pilot decides what to do
+                    if (!px4ArmedInOffboard())
+                    {
+                        FLIGHTSTACK_WARNING(MsgSource::CONTROL,
+                                            "Takeoff time reached, but PX4 does not report armed in offboard mode.");
+                    }
+                    setMissionState(MissionState::FLIGHT);
+                }
+                break;
+
+            case MissionState::FLIGHT:
+                // Publishes the heartbeat and the controller output
                 compute_and_publish_control();
 
-                // If greater than end time. 
-                if (time_current_ > flight_params_ptr->end_time)
+                if (t >= flight_params_ptr->end_time)
                 {
-                    // Change state machine to state 3
-                    offboard_flag_ = 3;
+                    setMissionState(MissionState::DISARMING);
                 }
-
                 break;
-            // -------------------------------------------------------------
-            case 3: // Logic after end time
 
-                // Publish zero thrust before disarming the vehicle
-                publish_actuator_motors(get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust(),
-                                        get_zero_thrust());
+            case MissionState::DISARMING:
+                publish_offboard_control_mode();
+                publish_zero_motors();
 
-                // Disarm the vehicle
-                this->disarm();
+                if (px4Disarmed())
+                {
+                    setMissionState(MissionState::RETURN_MANUAL);
+                }
+                else if (commandRetryDue())
+                {
+                    disarm();
+                }
+                break;
 
-                // Reaffrim the offboard_flag_ to 3 and wait there
-                offboard_flag_ = 3;
-                
-                break;            
-            // -------------------------------------------------------------
-            default:
-                // Error message for invalid controller choice
-                FLIGHTSTACK_ERROR("Error: Contol State Machine entered an invalid state. RUN!!!!!");
-                // Terminate the program
-                std::exit(EXIT_FAILURE);
+            case MissionState::RETURN_MANUAL:
+                // Only reached once PX4 reports disarmed: switching to manual while armed would hand the
+                // throttle to the RC stick
+                publish_offboard_control_mode();
+                publish_zero_motors();
+
+                if (px4InManualMode())
+                {
+                    setMissionState(MissionState::DONE);
+                }
+                else if (commandRetryDue())
+                {
+                    publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_DO_SET_MODE,
+                                            ENABLE_CUSTOM_MODE, CUSTOM_MAIN_MODE_MANUAL);
+                }
+                break;
+
+            case MissionState::DONE:
+                // Disarmed and in manual mode: nothing more to publish
                 break;
         }
     }
@@ -319,23 +388,26 @@ namespace _control_
     void controlNode::compute_and_publish_control()
     {
         // Update the states and trajectories and compute some matrices.
+        // Read one complete state sample so all inputs come from the same odometry message
+        const vehicle_state_struct state = vehicle_ptr->get_state();
+
         controller_.update(vehicle_ptr->get_controltime(),
-                           vehicle_ptr->get_x(),
-                           vehicle_ptr->get_y(),
-                           vehicle_ptr->get_z(),
-                           vehicle_ptr->get_vx(),
-                           vehicle_ptr->get_vy(),
-                           vehicle_ptr->get_vz(),
-                           vehicle_ptr->get_q0(),
-                           vehicle_ptr->get_q1(),
-                           vehicle_ptr->get_q2(),
-                           vehicle_ptr->get_q3(),
-                           vehicle_ptr->get_roll(),
-                           vehicle_ptr->get_pitch(),
-                           vehicle_ptr->get_yaw(),
-                           vehicle_ptr->get_rollspeed(),
-                           vehicle_ptr->get_pitchspeed(),
-                           vehicle_ptr->get_yawspeed());
+                           state.x,
+                           state.y,
+                           state.z,
+                           state.vx,
+                           state.vy,
+                           state.vz,
+                           state.q0,
+                           state.q1,
+                           state.q2,
+                           state.q3,
+                           state.roll,
+                           state.pitch,
+                           state.yaw,
+                           state.rollspeed,
+                           state.pitchspeed,
+                           state.yawspeed);
 
         // Process the dynamics and do the integration.
         controller_.run(get_rk4_timestep());
@@ -352,7 +424,7 @@ namespace _control_
             const double time_after_takeoff = time_current_ - flight_params_ptr->start_time;
             if (applyMotorFailure(flight_params_ptr->motor_failure, time_after_takeoff, motors) &&
                 !motor_failure_reported_) {
-                FLIGHTSTACK_WARNING("Emulated motor failure active. Motor:", flight_params_ptr->motor_failure.motor_id);
+                FLIGHTSTACK_WARNING(MsgSource::CONTROL, "Emulated motor failure active. Motor:", flight_params_ptr->motor_failure.motor_id);
                 motor_failure_reported_ = true;
             }
 
@@ -361,14 +433,7 @@ namespace _control_
         }
         else
         {
-            publish_actuator_motors(get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust(), 
-                                    get_zero_thrust());
+            publish_zero_motors();
         }
     }
     
