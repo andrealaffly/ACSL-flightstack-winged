@@ -75,6 +75,8 @@ class mrac_observer_logger : public blackbox
                              controller_integrated_state_members* csm,
                              observer_internal_members* oim,
                              observer_integrated_state_members* osm,
+                             differentiator_internal_members* dim,
+                             differentiator_integrated_state_members* dsm,
                              Eigen::Vector<float, 8>* control_input,
                              const std::string & controller_log_dir_);
 
@@ -95,6 +97,12 @@ class mrac_observer_logger : public blackbox
 
         // Pointers to store the address of internal integrated state members of the observer
         observer_integrated_state_members* OSM;
+
+        // Pointers to store the address of internal members of the differentiator
+        differentiator_internal_members* DIM;
+
+        // Pointers to store the address of internal integrated state members of the differentiator
+        differentiator_integrated_state_members* DSM;
 
         // Control input vector
         Eigen::Vector<float, 8>* cntrl_input;

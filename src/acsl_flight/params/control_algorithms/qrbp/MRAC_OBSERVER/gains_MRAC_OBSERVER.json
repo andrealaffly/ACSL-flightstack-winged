@@ -246,6 +246,230 @@
       "projection_x_max_Theta_rotational": 0.0225,
       "projection_epsilon_Theta_rotational": 0.04
 
+    },
+
+    "OBSERVER": {
+      "C_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 1, 0],
+          [0, 0, 0, 0, 0, 1]
+        ]
+      },
+      "B_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1]
+        ]
+      },
+      "L_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-0.065, 0, 0],
+          [0, -0.065, 0],
+          [0, 0, -0.065],
+          [4.8701, 0, 0],
+          [0, 4.8701, 0],
+          [0, 0, 4.8701]
+        ]
+      },
+      "A_ref_y_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 1, 0],
+          [0, 0, 0, 0, 0, 1],
+          [-3.58, 0, 0, -37.83, 0, 0],
+          [0, -6.58, 0, 0, -37.83, 0],
+          [0, 0, -16.58, 0, 0, -107.83]
+        ]
+      },
+      "A_tran_y_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 1, 0],
+          [0, 0, 0, 0, 0, 1],
+          [-22107.676, 0, 0, -297.373, 0, 0],
+          [0, -22107.676, 0, 0, -297.373, 0],
+          [0, 0, -22107.676, 0, 0, -297.373]
+        ]
+      },
+      "Gamma_y_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [2500, 0, 0],
+          [0, 2500, 0],
+          [0, 0, 30000]
+        ]
+      },
+      "Gamma_Theta_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 0],
+          [0, 0, 0, 0],
+          [0, 0, 0, 0],
+          [0, 0, 0, 0]
+        ]
+      },
+      "Gamma_g_y_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0.09, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0.9]
+        ]
+      },
+      "K_ye_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-63.8638, 0, 0],
+          [0, -63.8638, 0],
+          [0, 0, -182.0362]
+        ]
+      },
+      "Theta_e_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0]
+        ]
+      },
+      "K_gye_observer": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-438.1547, 0, 0],
+          [0, -438.1547, 0],
+          [0, 0, -319.9822]
+        ]
+      },
+      "projection_x_max_K_hat_y_observer": 170000.0,
+      "projection_epsilon_K_hat_y_observer": 50.0,
+      "projection_x_max_Theta_hat_observer": 0.009,
+      "projection_epsilon_Theta_hat_observer": 0.0001,
+      "projection_x_max_K_hat_g_y_observer": 2000000.0,
+      "projection_epsilon_K_hat_g_y_observer": 50.0,
+      "lambda_bar_observer": 0.5924,
+      "theta_bar_observer": 1.4142
+    },
+
+    "DIFFERENTIATOR": {
+      "C_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [1, 0, 0, 1, 0, 0],
+          [0, 1, 0, 0, 1, 0],
+          [0, 0, 1, 0, 0, 1]
+        ]
+      },
+      "B_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1]
+        ]
+      },
+      "L_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-0.3051, 0, 0],
+          [0, -0.3051, 0],
+          [0, 0, -0.3051],
+          [1.5502, 0, 0],
+          [0, 1.5502, 0],
+          [0, 0, 1.5502]
+        ]
+      },
+      "A_ref_y_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 1, 0],
+          [0, 0, 0, 0, 0, 1],
+          [-2.5, 0, 0, -7.86, 0, 0],
+          [0, -2.5, 0, 0, -10.08, 0],
+          [0, 0, -2.5, 0, 0, -2]
+        ]
+      },
+      "A_tran_y_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 1, 0],
+          [0, 0, 0, 0, 0, 1],
+          [-96.8256, 0, 0, -19.68, 0, 0],
+          [0, -96.8256, 0, 0, -19.68, 0],
+          [0, 0, -96.8256, 0, 0, -19.68]
+        ]
+      },
+      "Gamma_y_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0.16, 0, 0],
+          [0, 0.36, 0],
+          [0, 0, 0.145]
+        ]
+      },
+      "Gamma_Theta_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0]
+        ]
+      },
+      "Gamma_g_y_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0.2, 0, 0],
+          [0, 0.2, 0],
+          [0, 0, 0.2]
+        ]
+      },
+      "K_ye_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-5.18, 0, 0],
+          [0, -6.29, 0],
+          [0, 0, -2.25]
+        ]
+      },
+      "Theta_e_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0]
+        ]
+      },
+      "K_gye_differentiator": {
+        "scaling_coef": 1,
+        "matrix": [
+          [-53.0728, 0, 0],
+          [0, -51.9628, 0],
+          [0, 0, -56.0028]
+        ]
+      },
+      "projection_x_max_K_hat_y_differentiator": 300.0,
+      "projection_epsilon_K_hat_y_differentiator": 5.0,
+      "projection_x_max_Theta_hat_differentiator": 0.5,
+      "projection_epsilon_Theta_hat_differentiator": 0.01,
+      "projection_x_max_K_hat_g_y_differentiator": 35000.0,
+      "projection_epsilon_K_hat_g_y_differentiator": 5.0,
+      "lambda_bar_differentiator": 1.0,
+      "theta_bar_differentiator": 1.0
     }
 
 }

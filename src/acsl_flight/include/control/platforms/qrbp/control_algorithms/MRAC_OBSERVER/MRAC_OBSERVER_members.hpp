@@ -29,8 +29,9 @@
  * For info:    Andrea L'Afflitto 
  *              a.lafflitto@vt.edu
  * 
- * Description: MRAC with angular velocities and state observer controller class members.
- *              This file contains the members for the MRAO, 2L MRAO, MRAD, 2L MRAD.
+ * Description: Members of the QRBP MRAC with angular velocities, of the adaptive observers
+ *              (MRAO, VS MRAO, 2L MRAO, VS 2L MRAO) and of the adaptive differentiators
+ *              (MRAD, VS MRAD, 2L MRAD, VS 2L MRAD).
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -227,6 +228,7 @@ struct controller_internal_members
 
     // Jacobian matrices
     Matrix<double, 3, 3> Jacobian;
+    Matrix<double, 3, 3> Jacobian_inv;
 
     // Translational User Commands
     Matrix<double, 3, 1> r_user;
@@ -294,6 +296,10 @@ struct controller_internal_members
     Matrix<double, 3, 1> eta_rot;
     // angular velocity
     Matrix<double, 3, 1> omega_rot;
+    // Euler angle rates
+    Matrix<double, 3, 1> eta_rot_rate;
+    // Euler angles with the yaw unwrapped
+    Matrix<double, 3, 1> eta_rot_unwrapped;
 
     // Desired Euler Angles
     Matrix<double, 3, 1> eta_rot_d;
@@ -370,46 +376,255 @@ struct controller_internal_members
 // Structure for all parameter members of the observers
 struct observer_internal_paramters
 {
-    Matrix<double, 3, 6> C_observer;                    // C matrix for the observer plants - Both 2L and MRAO
-    Matrix<double, 6, 3> B_observer;                    // B matrix for the observer plants - Both 2L and MRAO  
-    Matrix<double, 6, 3> L_observer;                    // L matrix for the observer plants - Both 2L and MRAO  
-    Matrix<double, 6, 6> A_ref_y_observer;              // A matrix for the observer reference models - Both 2L and MRAO
-    Matrix<double, 6, 6> A_tran_y_observer;             // A matrix for the transient error plant - Both 2L and MRAO
-    Matrix<double, 3, 3> Gamma_y_observer;              // Adaptive gain matrix for the observers - Both 2L and MRAO
-    Matrix<double, 4, 4> Gamma_Theta_observer;          // Adaptive gain matrix for the observers - Both 2L and MRAO
-    Matrix<double, 3, 3> Gamma_g_y_observer;            // Adaptive gain matrix for the observer - Only 2L MRAO
+    Matrix<double, 3, 6> C_observer;                    // C matrix for the observer plants
+    Matrix<double, 6, 3> B_observer;                    // B matrix for the observer plants
+    Matrix<double, 6, 3> L_observer;                    // L matrix for the observer plants
+    Matrix<double, 6, 6> A_ref_y_observer;              // A matrix for the observer reference models
+    Matrix<double, 6, 6> A_tran_y_observer;             // A matrix for the transient error model - 2L observers only
+    Matrix<double, 3, 3> Gamma_y_observer;              // Adaptive gain matrix for K_hat_y
+    Matrix<double, 4, 4> Gamma_Theta_observer;          // Adaptive gain matrix for Theta_hat
+    Matrix<double, 3, 3> Gamma_g_y_observer;            // Adaptive gain matrix for K_hat_g_y - 2L observers only
+
+    double projection_x_max_K_hat_y_observer;           // Projection operator, ball bound for K_hat_y
+    double projection_epsilon_K_hat_y_observer;         // Projection operator, ball tolerance for K_hat_y
+
+    double projection_x_max_Theta_hat_observer;         // Projection operator, ball bound for Theta_hat
+    double projection_epsilon_Theta_hat_observer;       // Projection operator, ball tolerance for Theta_hat
+
+    double projection_x_max_K_hat_g_y_observer;         // Projection operator, ball bound for K_hat_g_y
+    double projection_epsilon_K_hat_g_y_observer;       // Projection operator, ball tolerance for K_hat_g_y
+
+    double lambda_bar_observer;                         // Norm bound of the Lambda matrix of the observer plant - VS observers
+    double theta_bar_observer;                          // Norm bound of the Theta matrix of the observer plant - VS observers
+
+    Matrix<double, 3, 3> K_ye_observer;                 // Initial value of K_hat_y
+    Matrix<double, 4, 3> Theta_e_observer;              // Initial value of Theta_hat
+    Matrix<double, 3, 3> K_gye_observer;                // Initial value of K_hat_g_y
 };
 
-// Structure for the members that are mapped to the rk4 vector after integration
+// Structure for the members of the observers that are mapped to the rk4 vector after integration
 struct observer_integrated_state_members
 {   
-    Matrix<double, 6, 1> x_hat_mrao;                // Estimated translational states for the MRAO
-    Matrix<double, 6, 1> x_hat_2l_mrao;             // Estimated translational states for the 2L MRAO
-    Matrix<double, 3, 3> K_hat_y_mrao;              // Adaptive gain matrix for the MRAO
-    Matrix<double, 3, 3> K_hat_y_2l_mrao;           // Adaptive gain matrix for the 2L MRAO
-    Matrix<double, 4, 3> Theta_hat_mrao;            // Adaptive gain matrix for the MRAO
-    Matrix<double, 6, 1> Theta_hat_2l_mrao;         // Adaptive gain matrix for the 2L MRAO
-    Matrix<double, 3, 3> K_hat_g_y_2l_mrao;         // Adaptive gain matrix for the 2L MRAO transient term
-    Matrix<double, 6, 1> eta_2l_mrao;               // Transient error model for the 2L MRAO
+    Matrix<double, 6, 1> x_hat_mrao;                    // Estimated translational states for the MRAO
+    Matrix<double, 6, 1> x_hat_2l_mrao;                 // Estimated translational states for the 2L MRAO
+    Matrix<double, 6, 1> x_hat_vs_mrao;                 // Estimated translational states for the VS MRAO
+    Matrix<double, 6, 1> x_hat_vs_2l_mrao;              // Estimated translational states for the VS 2L MRAO
+
+    Matrix<double, 6, 1> eta_2l_mrao;                   // Transient error model for the 2L MRAO
+    Matrix<double, 6, 1> eta_vs_2l_mrao;                // Transient error model for the VS 2L MRAO
+
+    Matrix<double, 3, 3> K_hat_y_mrao;                  // Adaptive gain matrix for the MRAO
+    Matrix<double, 3, 3> K_hat_y_2l_mrao;               // Adaptive gain matrix for the 2L MRAO
+    Matrix<double, 3, 3> K_hat_y_vs_mrao;               // Adaptive gain matrix for the VS MRAO
+    Matrix<double, 3, 3> K_hat_y_vs_2l_mrao;            // Adaptive gain matrix for the VS 2L MRAO
+
+    Matrix<double, 4, 3> Theta_hat_mrao;                // Adaptive gain matrix for the MRAO
+    Matrix<double, 4, 3> Theta_hat_2l_mrao;             // Adaptive gain matrix for the 2L MRAO
+    Matrix<double, 4, 3> Theta_hat_vs_mrao;             // Adaptive gain matrix for the VS MRAO
+    Matrix<double, 4, 3> Theta_hat_vs_2l_mrao;          // Adaptive gain matrix for the VS 2L MRAO
+
+    Matrix<double, 3, 3> K_hat_g_y_2l_mrao;             // Adaptive gain matrix for the 2L MRAO transient term
+    Matrix<double, 3, 3> K_hat_g_y_vs_2l_mrao;          // Adaptive gain matrix for the VS 2L MRAO transient term
 };
 
 // Structure for the internal members of the observers
 struct observer_internal_members
 {
-    Matrix<double, 6, 1> x_hat_mrao_dot;           // Estimated translational states for the MRAO
-    Matrix<double, 6, 1> x_hat_2l_mrao_dot;        // Estimated translational states for the 2L MRAO
-    Matrix<double, 3, 3> K_hat_y_mrao_dot;         // Adaptive gain matrix for the MRAO
-    Matrix<double, 3, 3> K_hat_y_2l_mrao_dot;      // Adaptive gain matrix for the 2L MRAO
-    Matrix<double, 4, 3> Theta_hat_mrao_dot;       // Adaptive gain matrix for the MRAO
-    Matrix<double, 6, 1> Theta_hat_2l_mrao_dot;    // Adaptive gain matrix for the 2L MRAO
-    Matrix<double, 3, 3> K_hat_g_y_2l_mrao_dot;    // Adaptive gain matrix for the 2L MRAO transient term
-    Matrix<double, 6, 1> eta_2l_mrao_dot;          // Transient error model for the 2L MRAO
+    Matrix<double, 6, 1> x_hat_mrao_dot;                // Derivative of the estimated states for the MRAO
+    Matrix<double, 6, 1> x_hat_2l_mrao_dot;             // Derivative of the estimated states for the 2L MRAO
+    Matrix<double, 6, 1> x_hat_vs_mrao_dot;             // Derivative of the estimated states for the VS MRAO
+    Matrix<double, 6, 1> x_hat_vs_2l_mrao_dot;          // Derivative of the estimated states for the VS 2L MRAO
 
-    Matrix<double, 3, 1> y_measured_mrao;          // Measured outputs for the MRAO 
-    Matrix<double, 3, 1> y_measured_2l_mrao;       // Measured outputs for the 2L MRAO  
-    Matrix<double, 4, 1> Phi_y_mrao;               // Regressor vector for the MRAO
-    Matrix<double, 4, 1> Phi_y_2l_mrao;            // Regressor vector for the 2L MRAO
-    Matrix<double, 6, 1> nu_2l_mrao;               // Transient error for the 2L MRAO
+    Matrix<double, 6, 1> eta_2l_mrao_dot;               // Derivative of the transient error model for the 2L MRAO
+    Matrix<double, 6, 1> eta_vs_2l_mrao_dot;            // Derivative of the transient error model for the VS 2L MRAO
+
+    Matrix<double, 3, 3> K_hat_y_mrao_dot;              // Derivative of the adaptive gain matrix for the MRAO
+    Matrix<double, 3, 3> K_hat_y_2l_mrao_dot;           // Derivative of the adaptive gain matrix for the 2L MRAO
+    Matrix<double, 3, 3> K_hat_y_vs_mrao_dot;           // Derivative of the adaptive gain matrix for the VS MRAO
+    Matrix<double, 3, 3> K_hat_y_vs_2l_mrao_dot;        // Derivative of the adaptive gain matrix for the VS 2L MRAO
+
+    Matrix<double, 4, 3> Theta_hat_mrao_dot;            // Derivative of the adaptive gain matrix for the MRAO
+    Matrix<double, 4, 3> Theta_hat_2l_mrao_dot;         // Derivative of the adaptive gain matrix for the 2L MRAO
+    Matrix<double, 4, 3> Theta_hat_vs_mrao_dot;         // Derivative of the adaptive gain matrix for the VS MRAO
+    Matrix<double, 4, 3> Theta_hat_vs_2l_mrao_dot;      // Derivative of the adaptive gain matrix for the VS 2L MRAO
+
+    Matrix<double, 3, 3> K_hat_g_y_2l_mrao_dot;         // Derivative of the transient term gain for the 2L MRAO
+    Matrix<double, 3, 3> K_hat_g_y_vs_2l_mrao_dot;      // Derivative of the transient term gain for the VS 2L MRAO
+
+    Matrix<double, 3, 1> y_measured_mrao;               // Measured outputs for the MRAO
+    Matrix<double, 3, 1> y_measured_2l_mrao;            // Measured outputs for the 2L MRAO
+    Matrix<double, 3, 1> y_measured_vs_mrao;            // Measured outputs for the VS MRAO
+    Matrix<double, 3, 1> y_measured_vs_2l_mrao;         // Measured outputs for the VS 2L MRAO
+
+    Matrix<double, 4, 1> Phi_y_mrao;                    // Regressor vector for the MRAO
+    Matrix<double, 4, 1> Phi_y_2l_mrao;                 // Regressor vector for the 2L MRAO
+    Matrix<double, 4, 1> Phi_y_vs_mrao;                 // Regressor vector for the VS MRAO
+    Matrix<double, 4, 1> Phi_y_vs_2l_mrao;              // Regressor vector for the VS 2L MRAO
+
+    Matrix<double, 6, 1> nu_2l_mrao;                    // Transient error for the 2L MRAO
+    Matrix<double, 6, 1> nu_vs_2l_mrao;                 // Transient error for the VS 2L MRAO
+
+    Matrix<double, 3, 1> u_mrao;                        // Virtual control input of the MRAO
+    Matrix<double, 3, 1> u_2l_mrao;                     // Virtual control input of the 2L MRAO
+    Matrix<double, 3, 1> u_vs_mrao;                     // Virtual control input of the VS MRAO
+    Matrix<double, 3, 1> u_vs_2l_mrao;                  // Virtual control input of the VS 2L MRAO
+
+    double rho_vs_mrao;                                 // rho term for the VS MRAO
+    double rho_vs_2l_mrao;                              // rho term for the VS 2L MRAO
+
+    Matrix<double, 3, 1> beta_vs_mrao;                  // beta term for the VS MRAO
+    Matrix<double, 3, 1> beta_vs_2l_mrao;               // beta term for the VS 2L MRAO
+
+    Matrix<double, 3, 1> obs_error_mrao;                // Output error (y_measured - y_estimated) for the MRAO
+    Matrix<double, 3, 1> obs_error_2l_mrao;             // Output error (y_measured - y_estimated) for the 2L MRAO
+    Matrix<double, 3, 1> obs_error_vs_mrao;             // Output error (y_measured - y_estimated) for the VS MRAO
+    Matrix<double, 3, 1> obs_error_vs_2l_mrao;          // Output error (y_measured - y_estimated) for the VS 2L MRAO
+
+    bool proj_op_activated_K_hat_y_mrao;                // Projection operator activation - MRAO
+    bool proj_op_activated_Theta_hat_mrao;              // Projection operator activation - MRAO
+    bool proj_op_activated_K_hat_y_vs_mrao;             // Projection operator activation - VS MRAO
+    bool proj_op_activated_Theta_hat_vs_mrao;           // Projection operator activation - VS MRAO
+
+    bool proj_op_activated_K_hat_y_2l_mrao;             // Projection operator activation - 2L MRAO
+    bool proj_op_activated_Theta_hat_2l_mrao;           // Projection operator activation - 2L MRAO
+    bool proj_op_activated_K_hat_g_y_2l_mrao;           // Projection operator activation - 2L MRAO
+    bool proj_op_activated_K_hat_y_vs_2l_mrao;          // Projection operator activation - VS 2L MRAO
+    bool proj_op_activated_Theta_hat_vs_2l_mrao;        // Projection operator activation - VS 2L MRAO
+    bool proj_op_activated_K_hat_g_y_vs_2l_mrao;        // Projection operator activation - VS 2L MRAO
+};
+
+// Structure for all parameter members of the differentiators
+struct differentiator_internal_paramters
+{
+    Matrix<double, 3, 6> C_diff;                        // C matrix for the differentiator plants
+    Matrix<double, 6, 3> B_diff;                        // B matrix for the differentiator plants
+    Matrix<double, 6, 3> L_diff;                        // L matrix for the differentiator plants
+    Matrix<double, 6, 6> A_ref_y_diff;                  // A matrix for the differentiator reference models
+    Matrix<double, 6, 6> A_tran_y_diff;                 // A matrix for the transient error model - 2L differentiators only
+    Matrix<double, 3, 3> Gamma_y_diff;                  // Adaptive gain matrix for K_hat_y
+    Matrix<double, 3, 3> Gamma_Theta_diff;              // Adaptive gain matrix for Theta_hat
+    Matrix<double, 3, 3> Gamma_g_y_diff;                // Adaptive gain matrix for K_hat_g_y - 2L differentiators only
+
+    double projection_x_max_K_hat_y_diff;               // Projection operator, ball bound for K_hat_y
+    double projection_epsilon_K_hat_y_diff;             // Projection operator, ball tolerance for K_hat_y
+
+    double projection_x_max_Theta_hat_diff;             // Projection operator, ball bound for Theta_hat
+    double projection_epsilon_Theta_hat_diff;           // Projection operator, ball tolerance for Theta_hat
+
+    double projection_x_max_K_hat_g_y_diff;             // Projection operator, ball bound for K_hat_g_y
+    double projection_epsilon_K_hat_g_y_diff;           // Projection operator, ball tolerance for K_hat_g_y
+
+    double lambda_bar_diff;                             // Norm bound of the Lambda matrix of the differentiator plant - VS differentiators
+    double theta_bar_diff;                              // Norm bound of the Theta matrix of the differentiator plant - VS differentiators
+
+    Matrix<double, 3, 3> K_ye_diff;                     // Initial value of K_hat_y
+    Matrix<double, 3, 3> Theta_e_diff;                  // Initial value of Theta_hat
+    Matrix<double, 3, 3> K_gye_diff;                    // Initial value of K_hat_g_y
+};
+
+// Structure for the members of the differentiators that are mapped to the rk4 vector after integration
+struct differentiator_integrated_state_members
+{
+    Matrix<double, 3, 1> int_euler_angles;              // Integral of the Euler angles (yaw unwrapped)
+
+    Matrix<double, 6, 1> x_hat_mrad;                    // Estimated states [int eta; eta] for the MRAD
+    Matrix<double, 6, 1> x_hat_2l_mrad;                 // Estimated states [int eta; eta] for the 2L MRAD
+    Matrix<double, 6, 1> x_hat_vs_mrad;                 // Estimated states [int eta; eta] for the VS MRAD
+    Matrix<double, 6, 1> x_hat_vs_2l_mrad;              // Estimated states [int eta; eta] for the VS 2L MRAD
+
+    Matrix<double, 6, 1> eta_2l_mrad;                   // Transient error model for the 2L MRAD
+    Matrix<double, 6, 1> eta_vs_2l_mrad;                // Transient error model for the VS 2L MRAD
+
+    Matrix<double, 3, 3> K_hat_y_mrad;                  // Adaptive gain matrix for the MRAD
+    Matrix<double, 3, 3> K_hat_y_2l_mrad;               // Adaptive gain matrix for the 2L MRAD
+    Matrix<double, 3, 3> K_hat_y_vs_mrad;               // Adaptive gain matrix for the VS MRAD
+    Matrix<double, 3, 3> K_hat_y_vs_2l_mrad;            // Adaptive gain matrix for the VS 2L MRAD
+
+    Matrix<double, 3, 3> Theta_hat_mrad;                // Adaptive gain matrix for the MRAD
+    Matrix<double, 3, 3> Theta_hat_2l_mrad;             // Adaptive gain matrix for the 2L MRAD
+    Matrix<double, 3, 3> Theta_hat_vs_mrad;             // Adaptive gain matrix for the VS MRAD
+    Matrix<double, 3, 3> Theta_hat_vs_2l_mrad;          // Adaptive gain matrix for the VS 2L MRAD
+
+    Matrix<double, 3, 3> K_hat_g_y_2l_mrad;             // Adaptive gain matrix for the 2L MRAD transient term
+    Matrix<double, 3, 3> K_hat_g_y_vs_2l_mrad;          // Adaptive gain matrix for the VS 2L MRAD transient term
+};
+
+// Structure for the internal members of the differentiators
+struct differentiator_internal_members
+{
+    Matrix<double, 6, 1> x_hat_mrad_dot;                // Derivative of the estimated states for the MRAD
+    Matrix<double, 6, 1> x_hat_2l_mrad_dot;             // Derivative of the estimated states for the 2L MRAD
+    Matrix<double, 6, 1> x_hat_vs_mrad_dot;             // Derivative of the estimated states for the VS MRAD
+    Matrix<double, 6, 1> x_hat_vs_2l_mrad_dot;          // Derivative of the estimated states for the VS 2L MRAD
+
+    Matrix<double, 6, 1> eta_2l_mrad_dot;               // Derivative of the transient error model for the 2L MRAD
+    Matrix<double, 6, 1> eta_vs_2l_mrad_dot;            // Derivative of the transient error model for the VS 2L MRAD
+
+    Matrix<double, 3, 3> K_hat_y_mrad_dot;              // Derivative of the adaptive gain matrix for the MRAD
+    Matrix<double, 3, 3> K_hat_y_2l_mrad_dot;           // Derivative of the adaptive gain matrix for the 2L MRAD
+    Matrix<double, 3, 3> K_hat_y_vs_mrad_dot;           // Derivative of the adaptive gain matrix for the VS MRAD
+    Matrix<double, 3, 3> K_hat_y_vs_2l_mrad_dot;        // Derivative of the adaptive gain matrix for the VS 2L MRAD
+
+    Matrix<double, 3, 3> Theta_hat_mrad_dot;            // Derivative of the adaptive gain matrix for the MRAD
+    Matrix<double, 3, 3> Theta_hat_2l_mrad_dot;         // Derivative of the adaptive gain matrix for the 2L MRAD
+    Matrix<double, 3, 3> Theta_hat_vs_mrad_dot;         // Derivative of the adaptive gain matrix for the VS MRAD
+    Matrix<double, 3, 3> Theta_hat_vs_2l_mrad_dot;      // Derivative of the adaptive gain matrix for the VS 2L MRAD
+
+    Matrix<double, 3, 3> K_hat_g_y_2l_mrad_dot;         // Derivative of the transient term gain for the 2L MRAD
+    Matrix<double, 3, 3> K_hat_g_y_vs_2l_mrad_dot;      // Derivative of the transient term gain for the VS 2L MRAD
+
+    Matrix<double, 3, 1> y_measured_mrad;               // Measured outputs for the MRAD
+    Matrix<double, 3, 1> y_measured_2l_mrad;            // Measured outputs for the 2L MRAD
+    Matrix<double, 3, 1> y_measured_vs_mrad;            // Measured outputs for the VS MRAD
+    Matrix<double, 3, 1> y_measured_vs_2l_mrad;         // Measured outputs for the VS 2L MRAD
+
+    Matrix<double, 6, 1> z_measured_mrad;               // Measured states [int eta; eta] for the MRAD
+    Matrix<double, 6, 1> z_measured_2l_mrad;            // Measured states [int eta; eta] for the 2L MRAD
+    Matrix<double, 6, 1> z_measured_vs_mrad;            // Measured states [int eta; eta] for the VS MRAD
+    Matrix<double, 6, 1> z_measured_vs_2l_mrad;         // Measured states [int eta; eta] for the VS 2L MRAD
+
+    Matrix<double, 3, 1> Phi_y_mrad;                    // Regressor vector for the MRAD
+    Matrix<double, 3, 1> Phi_y_2l_mrad;                 // Regressor vector for the 2L MRAD
+    Matrix<double, 3, 1> Phi_y_vs_mrad;                 // Regressor vector for the VS MRAD
+    Matrix<double, 3, 1> Phi_y_vs_2l_mrad;              // Regressor vector for the VS 2L MRAD
+
+    Matrix<double, 6, 1> nu_2l_mrad;                    // Transient error for the 2L MRAD
+    Matrix<double, 6, 1> nu_vs_2l_mrad;                 // Transient error for the VS 2L MRAD
+
+    Matrix<double, 3, 1> u_mrad;                        // Virtual control input of the MRAD
+    Matrix<double, 3, 1> u_2l_mrad;                     // Virtual control input of the 2L MRAD
+    Matrix<double, 3, 1> u_vs_mrad;                     // Virtual control input of the VS MRAD
+    Matrix<double, 3, 1> u_vs_2l_mrad;                  // Virtual control input of the VS 2L MRAD
+
+    double rho_vs_mrad;                                 // rho term for the VS MRAD
+    double rho_vs_2l_mrad;                              // rho term for the VS 2L MRAD
+
+    Matrix<double, 3, 1> beta_vs_mrad;                  // beta term for the VS MRAD
+    Matrix<double, 3, 1> beta_vs_2l_mrad;               // beta term for the VS 2L MRAD
+
+    Matrix<double, 3, 1> obs_error_mrad;                // Output error (y_measured - y_estimated) for the MRAD
+    Matrix<double, 3, 1> obs_error_2l_mrad;             // Output error (y_measured - y_estimated) for the 2L MRAD
+    Matrix<double, 3, 1> obs_error_vs_mrad;             // Output error (y_measured - y_estimated) for the VS MRAD
+    Matrix<double, 3, 1> obs_error_vs_2l_mrad;          // Output error (y_measured - y_estimated) for the VS 2L MRAD
+
+    bool proj_op_activated_K_hat_y_mrad;                // Projection operator activation - MRAD
+    bool proj_op_activated_Theta_hat_mrad;              // Projection operator activation - MRAD
+    bool proj_op_activated_K_hat_y_vs_mrad;             // Projection operator activation - VS MRAD
+    bool proj_op_activated_Theta_hat_vs_mrad;           // Projection operator activation - VS MRAD
+
+    bool proj_op_activated_K_hat_y_2l_mrad;             // Projection operator activation - 2L MRAD
+    bool proj_op_activated_Theta_hat_2l_mrad;           // Projection operator activation - 2L MRAD
+    bool proj_op_activated_K_hat_g_y_2l_mrad;           // Projection operator activation - 2L MRAD
+    bool proj_op_activated_K_hat_y_vs_2l_mrad;          // Projection operator activation - VS 2L MRAD
+    bool proj_op_activated_Theta_hat_vs_2l_mrad;        // Projection operator activation - VS 2L MRAD
+    bool proj_op_activated_K_hat_g_y_vs_2l_mrad;        // Projection operator activation - VS 2L MRAD
+};
+
+// State for the incremental yaw unwrapping used by the differentiators
+struct SimplePsiUnwrapState
+{
+    double prevUnwrapped = 0.0;                         // Last unwrapped yaw
+    bool initialized = false;                           // False until the first yaw sample
 };
 
 
