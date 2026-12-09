@@ -7,8 +7,10 @@
 # physics step, and the flightstack only computes and returns the motor commands.
 #
 # Differences from start_flight.sh:
-#   - Runs WITHOUT sudo. Lockstep mode needs no real-time (SCHED_FIFO) thread
-#     priority, and sudo would also discard the ROS_DOMAIN_ID exported below.
+#   - Always runs with sudo, for both SIL and HIL, so the lockstep thread is
+#     pinned and set to real-time (SCHED_FIFO) priority. ROS_DOMAIN_ID is
+#     exported inside the root shell, so sudo's environment reset does not
+#     discard it.
 #   - Sets ROS_DOMAIN_ID only for this run. The ODROID's global ROS setup, and
 #     PX4's uXRCE agent on domain 0 for real flights, are left untouched.
 #   - Works from any directory (it locates the workspace from its own path).
@@ -83,5 +85,6 @@ echo '[start_lockstep] Host: $(hostname) | ROS 2: $DISTRO | ROS_DOMAIN_ID='\$ROS
 echo '[start_lockstep] Waiting for the simulator handshake...' && \
 ros2 run acsl_flight start"
 
-# Always prompt for the sudo password (no stored passwords).
+# Always run with sudo. No password is stored in this script; sudo asks for it
+# unless it was entered recently in this terminal.
 sudo bash -c "$LOCKSTEP_CMD"
