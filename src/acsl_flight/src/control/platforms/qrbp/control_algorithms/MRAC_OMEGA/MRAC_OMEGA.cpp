@@ -504,21 +504,6 @@ void mrac_omega::compute_u1_eta_d()
 	cim.eta_rot_d(0) = command.roll;
 	cim.eta_rot_d(1) = command.pitch;
 
-	// If true, the desired roll,pitch,yaw states will follow a sine wave.
-	// Used to tune the inner loop reference model OFFLINE!
-	if constexpr (_config_param_::USE_SINEWAVE_INL_CMD)
-	{
-		_test_functions_::generateSineWave(cim.t - flight_params_ptr->start_time, 
-											cim.eta_rot_d(0), cim.eta_rot_d(1), cim.eta_rot_d(2), cim.eta_rot_rate_d(2));
-
-		// Spoof the controller into thinking it is following the angluar orientation commands perfectly
-		cim.eta_rot(0) = cim.eta_rot_d(0);
-		cim.eta_rot(1) = cim.eta_rot_d(1);
-		cim.eta_rot(2) = cim.eta_rot_d(2);
-
-		FLIGHTSTACK_WARNING_THROTTLE(MsgSource::CONTROL, 1000, "SPOOFING ORIENTATION");
-	}
-
 	// Feed the desired roll and pitch to their command filters
 	cim.filter_roll_d.update(cim.eta_rot_d(0));
 	cim.filter_pitch_d.update(cim.eta_rot_d(1));

@@ -93,10 +93,6 @@ namespace _config_param_
   // Flag to enable/disable the MRAC Projection Operator
   inline constexpr bool USE_PROJECTION_OPERATOR = true;
 
-  // Flag to enable/disable using a sine wave function for 
-  // the inner loop desired orientation.
-  inline constexpr bool USE_SINEWAVE_INL_CMD = false;
-
   // VIO camera (Intel RealSense T265) mounting orientation with respect to the body frame (NED), in DEGREES,
   // rotation sequence 3-2-1. The T265 orientation starts at the true attitude of the camera, so a tilted mount must
   // be set here. The T265 position starts at 0,0,0 and is decoupled from the orientation: the camera position with
