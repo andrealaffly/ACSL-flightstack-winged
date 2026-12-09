@@ -86,7 +86,8 @@ inline constexpr uint16_t WEATHER_PORT = 53000; // <-- Confirm this matches the 
 // which must not include control_config.hpp (include cycle, see the description above).
 namespace _config_param_
 {
-  // Flag for enable/disable publishing data to motors
+  // Motor output flag. true: the motors get the controller output. false: dry run, everything else runs as usual
+  // (arming, offboard mode, controller and logging), but every motor is commanded zero thrust
   inline constexpr bool PUBLISH_ACTUATOR  = true;
 
   // Flag to enable/disable the MRAC Projection Operator
