@@ -447,17 +447,17 @@ void mrac_geometric_2l::compute_translational_control_in_I()
                                                 cip.sigma_r_translational,
                                                 csm.K_hat_r_tran);
 
-  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_tran,
+  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_tran,
                                                   cim.dead_zone_value_translational,
-                                                  cim.augmented_outer_loop_regressor,
+                                                  -cim.augmented_outer_loop_regressor,
                                                   e_transpose_p_b,
                                                   cip.sigma_Theta_translational,
                                                   csm.Theta_hat_tran);
 
   // Two-layer MRAC: adaptive law for the tracking error feedback gain K_hat_g (dead-zone + e-modification)
-  cim.K_hat_g_tran_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_g_tran,
+  cim.K_hat_g_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_g_tran,
                                                 cim.dead_zone_value_translational,
-                                                -cim.e_tran,
+                                                cim.e_tran,
                                                 e_transpose_p_b,
                                                 cip.sigma_g_translational,
                                                 csm.K_hat_g_tran);
@@ -691,9 +691,9 @@ void mrac_geometric_2l::compute_rotational_control()
                                                 cip.sigma_r_rotational,
                                                 csm.K_hat_r_rot);
 
-  cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_rot,
+  cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_rot,
                                                   cim.dead_zone_value_rotational,
-                                                  cim.augmented_inner_loop_regressor,
+                                                  -cim.augmented_inner_loop_regressor,
                                                   e_transpose_p_b,
                                                   cip.sigma_Theta_rotational,
                                                   csm.Theta_hat_rot);	

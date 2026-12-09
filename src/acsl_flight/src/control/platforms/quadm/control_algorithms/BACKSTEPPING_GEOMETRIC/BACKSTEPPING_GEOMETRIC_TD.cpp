@@ -418,9 +418,9 @@ void backstepping_geometric::compute_translational_control_in_I()
                                                 cip.sigma_r_translational,
                                                 csm.K_hat_r_tran);
 
-  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_tran,
+  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_tran,
                                                   cim.dead_zone_value_translational,
-                                                  cim.augmented_outer_loop_regressor,
+                                                  -cim.augmented_outer_loop_regressor,
                                                   e_transpose_p_b,
                                                   cip.sigma_Theta_translational,
                                                   csm.Theta_hat_tran);

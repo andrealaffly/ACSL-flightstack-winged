@@ -426,9 +426,9 @@ void mrac_observer::compute_translational_control_in_I()
                                                     cip.sigma_r_translational,
                                                     csm.K_hat_r_tran);
 
-	cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_tran,
+	cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_tran,
                                                     cim.dead_zone_value_translational,
-                                                    cim.augmented_outer_loop_regressor,
+                                                    -cim.augmented_outer_loop_regressor,
                                                     e_transpose_p_b,
                                                     cip.sigma_Theta_translational,
                                                     csm.Theta_hat_tran);
@@ -602,9 +602,9 @@ void mrac_observer::compute_rotational_control()
                                                     cip.sigma_r_rotational,
                                                     csm.K_hat_r_rot);
 
-	cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(cip.Gamma_Theta_rot,
+	cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_rot,
                                                     cim.dead_zone_value_rotational,
-                                                    cim.augmented_inner_loop_regressor,
+                                                    -cim.augmented_inner_loop_regressor,
                                                     e_transpose_p_b,
                                                     cip.sigma_Theta_rotational,
                                                     csm.Theta_hat_rot);	
