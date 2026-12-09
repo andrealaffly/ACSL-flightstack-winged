@@ -194,6 +194,11 @@ void nmpc_hybrid::init(){
     y.fill(0.0);
     dy.fill(0.0);
 
+    // Command filters
+    cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+    cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+    cim.filter_mu_z.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+
     // Physical parameters from the quadm parameter file
     // NOTE: mixer_matrix_quadm maps [T; tau] to the motor thrusts, so its inverse maps the thrusts back to [T; tau]
     cip.J = inertia_matrix_q;
@@ -384,10 +389,9 @@ void nmpc_hybrid::assign_from_rk4()
     int index = 0;
 
     //------------ assign after integration  ------------//
-    cim.rk4_index_state_mu_x_filter = index;
-    assignElementsToMembers(csm.state_mu_x_filter, y, index);
-    assignElementsToMembers(csm.state_mu_y_filter, y, index);
-    assignElementsToMembers(csm.state_mu_z_filter, y, index);
+    cim.filter_mu_x.linkStates(y, index);
+    cim.filter_mu_y.linkStates(y, index);
+    cim.filter_mu_z.linkStates(y, index);
     cim.rk4_index_x_tran_ref = index;
     assignElementsToMembers(csm.x_tran_ref, y, index);
     assignElementsToMembers(csm.K_hat_x_tran, y, index);
@@ -408,9 +412,9 @@ void nmpc_hybrid::model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> 
     int index = 0;
 
     //------------ Fill up the dy for integration  ------------//
-    assignElementsToDxdt(cim.internal_state_mu_x_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_mu_y_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_mu_z_filter, dy, index);
+    cim.filter_mu_x.writeStateDerivatives(dy, index);
+    cim.filter_mu_y.writeStateDerivatives(dy, index);
+    cim.filter_mu_z.writeStateDerivatives(dy, index);
     assignElementsToDxdt(cim.x_tran_ref_dot, dy, index);
     assignElementsToDxdt(cim.K_hat_x_tran_dot, dy, index);
     assignElementsToDxdt(cim.K_hat_r_tran_dot, dy, index);
@@ -422,7 +426,7 @@ void nmpc_hybrid::model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> 
     assignElementsToDxdt(cim.e_tran_pos_integrand, dy, index);
 }
 
-// Function to start the reference models and the filters at the measured state
+// Function to start the reference models at the measured state
 //   - Quality of life improvement, removes the initial jump. Theoretically supported as the initial conditions of
 //     the plant and the reference model can be set arbitrarily.
 void nmpc_hybrid::initialize_from_measured_state()
@@ -438,18 +442,6 @@ void nmpc_hybrid::initialize_from_measured_state()
     csm.omega_ref = cim.omega;
     index = cim.rk4_index_omega_ref;
     assignElementsToDxdt(csm.omega_ref, this->y, index);
-
-    // mu filters at their steady state for the hover force, so that mu_dot starts at zero
-    // Steady state of x_dot = A x + B u is x = -A^-1 B u
-    const Eigen::Vector3d mu_hover = -MASS * G * e3_basis;
-    const Eigen::Matrix<double, 2, 1> ss_gain = -cip.A_filter_mu.inverse() * cip.B_filter_mu;
-    csm.state_mu_x_filter = ss_gain * mu_hover(0);
-    csm.state_mu_y_filter = ss_gain * mu_hover(1);
-    csm.state_mu_z_filter = ss_gain * mu_hover(2);
-    index = cim.rk4_index_state_mu_x_filter;
-    assignElementsToDxdt(csm.state_mu_x_filter, this->y, index);
-    assignElementsToDxdt(csm.state_mu_y_filter, this->y, index);
-    assignElementsToDxdt(csm.state_mu_z_filter, this->y, index);
 }
 
 // Function to reset the outer reference model with the hybrid algorithm
@@ -909,25 +901,20 @@ void nmpc_hybrid::compute_translational_control_in_I()
 //     instead of differentiating the held signal (note below Eq. (63)).
 void nmpc_hybrid::compute_translational_control_rate()
 {
-    // Compute the internal state for rate of change of mu
-    cim.internal_state_mu_x_filter << cip.A_filter_mu * csm.state_mu_x_filter
-                                    + cip.B_filter_mu * cim.mu_tran_I(0);
-
-    cim.internal_state_mu_y_filter << cip.A_filter_mu * csm.state_mu_y_filter
-                                    + cip.B_filter_mu * cim.mu_tran_I(1);
-
-    cim.internal_state_mu_z_filter << cip.A_filter_mu * csm.state_mu_z_filter
-                                    + cip.B_filter_mu * cim.mu_tran_I(2);
+    // Feed mu to its command filters
+    cim.filter_mu_x.update(cim.mu_tran_I(0));
+    cim.filter_mu_y.update(cim.mu_tran_I(1));
+    cim.filter_mu_z.update(cim.mu_tran_I(2));
 
     // Compute the filtered translational virtual control input (low pass output of the same filter)
-    cim.mu_tran_I_filtered(0) = cip.C_filter_mu_lowpass * csm.state_mu_x_filter;
-    cim.mu_tran_I_filtered(1) = cip.C_filter_mu_lowpass * csm.state_mu_y_filter;
-    cim.mu_tran_I_filtered(2) = cip.C_filter_mu_lowpass * csm.state_mu_z_filter;
+    cim.mu_tran_I_filtered(0) = cip.C_filter_mu_lowpass * cim.filter_mu_x.getState();
+    cim.mu_tran_I_filtered(1) = cip.C_filter_mu_lowpass * cim.filter_mu_y.getState();
+    cim.mu_tran_I_filtered(2) = cip.C_filter_mu_lowpass * cim.filter_mu_z.getState();
 
     // Compute the rate of change of the filtered translational virtual control input
-    cim.mu_tran_I_dot(0) = cip.C_filter_mu * csm.state_mu_x_filter;
-    cim.mu_tran_I_dot(1) = cip.C_filter_mu * csm.state_mu_y_filter;
-    cim.mu_tran_I_dot(2) = cip.C_filter_mu * csm.state_mu_z_filter;
+    cim.mu_tran_I_dot(0) = cim.filter_mu_x.getOutput();
+    cim.mu_tran_I_dot(1) = cim.filter_mu_y.getOutput();
+    cim.mu_tran_I_dot(2) = cim.filter_mu_z.getOutput();
 }
 
 // Function to propagate one axis of the mu filter by dt with a held input (RK4 on x_dot = A x + B u)
@@ -1080,9 +1067,9 @@ void nmpc_hybrid::compute_inner_reference_horizon()
     const double dt = cip.dt_inner;
 
     // 1. Desired attitude over the horizon from the propagated command generator ---------------------------------
-    Eigen::Matrix<double, 2, 1> x_filter = csm.state_mu_x_filter;
-    Eigen::Matrix<double, 2, 1> y_filter = csm.state_mu_y_filter;
-    Eigen::Matrix<double, 2, 1> z_filter = csm.state_mu_z_filter;
+    Eigen::Matrix<double, 2, 1> x_filter = cim.filter_mu_x.getState();
+    Eigen::Matrix<double, 2, 1> y_filter = cim.filter_mu_y.getState();
+    Eigen::Matrix<double, 2, 1> z_filter = cim.filter_mu_z.getState();
 
     for (int j = 0; j <= NH_I; ++j)
     {

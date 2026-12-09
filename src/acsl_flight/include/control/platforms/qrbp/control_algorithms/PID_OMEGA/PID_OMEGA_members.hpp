@@ -50,6 +50,7 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
 #define CONTROLLERS_PID_OMEGA_MEMBERS_HPP_
 
 #include "Eigen/Dense"
+#include "command_filter.hpp"                // Command filters
 #include <chrono>
 #include "qrbp.hpp"                   // Header file for vehicle specific information and some other functions
 #include "aero_qrbp.hpp"              // Header file for aerodynamic specific information and some other functions
@@ -97,14 +98,6 @@ struct controller_integrated_state_members
 
     // Integral error in Euler Angles
     Matrix<double, 3, 1> e_rot_eta_I;
-
-    // States for filter
-    Matrix<double, 2, 1> state_roll_d_filter;
-    Matrix<double, 2, 1> state_pitch_d_filter;
-
-    Matrix<double, 2, 1> state_omega_x_d_filter;
-    Matrix<double, 2, 1> state_omega_y_d_filter;
-    Matrix<double, 2, 1> state_omega_z_d_filter;
 };
 
 // Structure for the internal members of the controller
@@ -168,13 +161,13 @@ struct controller_internal_members
     // Desired Angular Acceleration
     Matrix<double, 3, 1> alpha_rot_d;
 
-    // Internal States for filter
-    Matrix<double, 2, 1> internal_state_roll_d_filter;
-    Matrix<double, 2, 1> internal_state_pitch_d_filter;
+    // Command filters
+    _command_filters_::CommandFilter filter_roll_d;          // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
+    _command_filters_::CommandFilter filter_pitch_d;         // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
 
-    Matrix<double, 2, 1> internal_state_omega_x_d_filter;
-    Matrix<double, 2, 1> internal_state_omega_y_d_filter;
-    Matrix<double, 2, 1> internal_state_omega_z_d_filter;
+    _command_filters_::CommandFilter filter_omega_x_d;       // Command filter, input omega_rot_d(0), output alpha_rot_d(0)
+    _command_filters_::CommandFilter filter_omega_y_d;       // Command filter, input omega_rot_d(1), output alpha_rot_d(1)
+    _command_filters_::CommandFilter filter_omega_z_d;       // Command filter, input omega_rot_d(2), output alpha_rot_d(2)
 
     // Euler Angles 
     Matrix<double, 3, 1> eta_rot;

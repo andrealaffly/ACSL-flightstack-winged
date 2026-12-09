@@ -96,6 +96,12 @@ void pid::init(){
     // Fill up the Initial Condition
     y.fill(0.0);
     dy.fill(0.0);
+
+    // Command filters
+    cim.filter_roll_d.setMatrices(A_filter_roll_ref, B_filter_roll_ref, C_filter_roll_ref);
+    cim.filter_pitch_d.setMatrices(A_filter_pitch_ref, B_filter_pitch_ref, C_filter_pitch_ref);
+    cim.filter_roll_dot_d.setMatrices(A_filter_roll_dot_ref, B_filter_roll_dot_ref, C_filter_roll_dot_ref);
+    cim.filter_pitch_dot_d.setMatrices(A_filter_pitch_dot_ref, B_filter_pitch_dot_ref, C_filter_pitch_dot_ref);
     
     // Fill up the zeros Vector for resetting events in the Integrator
     zeros.fill(0.0);
@@ -165,10 +171,10 @@ void pid::assign_from_rk4()
 {
     //------------ assign after integration  ------------//
     int index = 0;
-    assignElementsToMembers(csm.state_roll_d_filter, y, index);
-    assignElementsToMembers(csm.state_pitch_d_filter, y, index);
-    assignElementsToMembers(csm.state_roll_dot_d_filter, y, index);
-    assignElementsToMembers(csm.state_pitch_dot_d_filter, y, index);
+    cim.filter_roll_d.linkStates(y, index);
+    cim.filter_pitch_d.linkStates(y, index);
+    cim.filter_roll_dot_d.linkStates(y, index);
+    cim.filter_pitch_dot_d.linkStates(y, index);
     assignElementsToMembers(csm.e_tran_pos_I, y, index);
     assignElementsToMembers(csm.e_eta_I, y, index);
 }
@@ -177,10 +183,10 @@ void pid::model([[maybe_unused]] const rk4_array<double, 14> &y, rk4_array<doubl
 {
     //------------ Fill up the dy for integration  ------------//
     int index = 0;
-    assignElementsToDxdt(cim.internal_state_roll_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_pitch_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_roll_dot_d_filter, dy, index);
-    assignElementsToDxdt(cim.internal_state_pitch_dot_d_filter, dy, index);
+    cim.filter_roll_d.writeStateDerivatives(dy, index);
+    cim.filter_pitch_d.writeStateDerivatives(dy, index);
+    cim.filter_roll_dot_d.writeStateDerivatives(dy, index);
+    cim.filter_pitch_dot_d.writeStateDerivatives(dy, index);
     assignElementsToDxdt(cim.e_tran_pos, dy, index);
     assignElementsToDxdt(cim.e_eta, dy, index);
 }
@@ -217,26 +223,21 @@ void pid::compute_u1_eta_d()
     cim.eta_rot_d(0) = command.roll;
     cim.eta_rot_d(1) = command.pitch;
 
-    // Compute the internal state
-    cim.internal_state_roll_d_filter << A_filter_roll_ref * csm.state_roll_d_filter
-                                      + B_filter_roll_ref * cim.eta_rot_d(0);
-
-    cim.internal_state_pitch_d_filter << A_filter_pitch_ref * csm.state_pitch_d_filter
-                                       + B_filter_pitch_ref * cim.eta_rot_d(1);
+    // Feed the desired roll and pitch to their command filters
+    cim.filter_roll_d.update(cim.eta_rot_d(0));
+    cim.filter_pitch_d.update(cim.eta_rot_d(1));
 
     // Compute the desired pitch and roll rates
-    cim.eta_rot_rate_d(0) = C_filter_roll_ref * csm.state_roll_d_filter;
-    cim.eta_rot_rate_d(1) = C_filter_pitch_ref * csm.state_pitch_d_filter;
+    cim.eta_rot_rate_d(0) = cim.filter_roll_d.getOutput();
+    cim.eta_rot_rate_d(1) = cim.filter_pitch_d.getOutput();
 
-    cim.internal_state_roll_dot_d_filter << A_filter_roll_dot_ref * csm.state_roll_dot_d_filter
-                                          + B_filter_roll_dot_ref * cim.eta_rot_rate_d(0);
-
-    cim.internal_state_pitch_dot_d_filter << A_filter_pitch_dot_ref * csm.state_pitch_dot_d_filter
-                                           + B_filter_pitch_dot_ref * cim.eta_rot_rate_d(1); 
+    // Feed the desired roll and pitch rates to their command filters
+    cim.filter_roll_dot_d.update(cim.eta_rot_rate_d(0));
+    cim.filter_pitch_dot_d.update(cim.eta_rot_rate_d(1));
 
     // Compute the desired pitch and roll acceleration
-    cim.eta_rot_acceleration_d(0) = C_filter_roll_dot_ref * csm.state_roll_dot_d_filter;
-    cim.eta_rot_acceleration_d(1) = C_filter_pitch_dot_ref * csm.state_pitch_dot_d_filter;
+    cim.eta_rot_acceleration_d(0) = cim.filter_roll_dot_d.getOutput();
+    cim.eta_rot_acceleration_d(1) = cim.filter_pitch_dot_d.getOutput();
 
 
 }

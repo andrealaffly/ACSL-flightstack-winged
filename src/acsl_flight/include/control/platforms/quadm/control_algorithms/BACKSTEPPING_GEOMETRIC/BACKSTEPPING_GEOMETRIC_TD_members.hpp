@@ -50,6 +50,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 #define CONTROLLERS_BACKSTEPPING_GEOMETRIC_TD_MEMBERS_HPP_
 
 #include "Eigen/Dense"
+#include "command_filter.hpp"                // Command filters
 #include <chrono>
 #include "quadm.hpp"                         // Header file for vehicle specific information and some other functions
 
@@ -114,13 +115,6 @@ struct controller_internal_parameters {
 
 // Structure for all the members that are mapped to the rk4 vector AFTER integration
 struct controller_integrated_state_members {
-    Matrix<double, 2, 1> state_mu_x_filter;          // States for filter
-    Matrix<double, 2, 1> state_mu_y_filter;          // States for filter
-    Matrix<double, 2, 1> state_mu_z_filter;          // States for filter
-    Matrix<double, 2, 1> state_omega_x_d_filter;     // States for filter
-    Matrix<double, 2, 1> state_omega_y_d_filter;     // States for filter
-    Matrix<double, 2, 1> state_omega_z_d_filter;     // States for filter
-
     Matrix<double, 3, 1> e_tran_pos_I;               // Translational integral error
     Matrix<double, 3, 1> e_tran_pos_ref_I;		    // Translational Integral error (reference model - user cmd)
 	Matrix<double, 6, 1> x_tran_ref;				    // Reference model in I
@@ -180,12 +174,13 @@ struct controller_internal_members {
     Matrix<double, 3, 1> b1d_dot;                           // Differential of Desired body x axis
     Matrix<double, 3, 3> R_d_dot;                           // Differential of Desired rotation matrix
 
-    Matrix<double, 2, 1> internal_state_mu_x_filter;        // Internal States for filter
-    Matrix<double, 2, 1> internal_state_mu_y_filter;        // Internal States for filter
-    Matrix<double, 2, 1> internal_state_mu_z_filter;        // Internal States for filter
-    Matrix<double, 2, 1> internal_state_omega_x_d_filter;   // Internal States for filter
-    Matrix<double, 2, 1> internal_state_omega_y_d_filter;   // Internal States for filter
-    Matrix<double, 2, 1> internal_state_omega_z_d_filter;   // Internal States for filter
+    // Command filters
+    _command_filters_::CommandFilter filter_mu_x;            // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
+    _command_filters_::CommandFilter filter_mu_y;            // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
+    _command_filters_::CommandFilter filter_mu_z;            // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
+    _command_filters_::CommandFilter filter_omega_x_d;       // Command filter, input omega_d_in_K(0), output omega_d_dot_in_K(0)
+    _command_filters_::CommandFilter filter_omega_y_d;       // Command filter, input omega_d_in_K(1), output omega_d_dot_in_K(1)
+    _command_filters_::CommandFilter filter_omega_z_d;       // Command filter, input omega_d_in_K(2), output omega_d_dot_in_K(2)
 
     Matrix<double, 3, 1> omega_d_in_K;                      // Desired angular velocity in the desired frame
     Matrix<double, 3, 1> omega_d_dot_in_K;                  // Desired angular acceleration in the desired frame

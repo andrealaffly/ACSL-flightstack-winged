@@ -50,6 +50,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 #define CONTROLLERS_PID_TD_MEMBERS_HPP_
 
 #include "Eigen/Dense"
+#include "command_filter.hpp"                // Command filters
 #include <chrono>
 #include "quadm.hpp"           // Header file for vehicle specific information and some other functions
 
@@ -86,13 +87,6 @@ struct controller_integrated_state_members
 {
   // Translational Integral error
   Matrix<double, 3, 1> e_tran_pos_I;
-
-  // States for filter
-  Matrix<double, 2, 1> state_roll_d_filter;
-  Matrix<double, 2, 1> state_pitch_d_filter;
-
-  Matrix<double, 2, 1> state_roll_dot_d_filter;
-  Matrix<double, 2, 1> state_pitch_dot_d_filter;
 
   // Integral error in Euler angles
   Matrix<double, 3, 1> e_eta_I;
@@ -158,12 +152,12 @@ struct controller_internal_members
   // Desired Euler Acceleration
   Matrix<double, 3, 1> eta_rot_acceleration_d;
 
-  // Internal States for filter
-  Matrix<double, 2, 1> internal_state_roll_d_filter;
-  Matrix<double, 2, 1> internal_state_pitch_d_filter;
+  // Command filters
+  _command_filters_::CommandFilter filter_roll_d;            // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
+  _command_filters_::CommandFilter filter_pitch_d;           // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
 
-  Matrix<double, 2, 1> internal_state_roll_dot_d_filter;
-  Matrix<double, 2, 1> internal_state_pitch_dot_d_filter;
+  _command_filters_::CommandFilter filter_roll_dot_d;        // Command filter, input eta_rot_rate_d(0), output eta_rot_acceleration_d(0)
+  _command_filters_::CommandFilter filter_pitch_dot_d;       // Command filter, input eta_rot_rate_d(1), output eta_rot_acceleration_d(1)
   
   // Euler Angles
   Matrix<double, 3, 1> eta_rot;

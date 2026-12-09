@@ -189,6 +189,14 @@ void mrac_geometric_na_ebci::init() {
   y.fill(0.0);
   dy.fill(0.0);
 
+  // Command filters
+  cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_mu_z.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
+  cim.filter_omega_x_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+  cim.filter_omega_y_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+  cim.filter_omega_z_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+
   /// Translational - Initialize matrices
   // Initialize to zero the 6x6 matrix and set the top-right 3x3 block as follows
   initMat(cip.A_tran);
@@ -295,12 +303,12 @@ void mrac_geometric_na_ebci::assign_from_rk4()
   int index = 0;
 
   //------------ assign after integration  ------------//
-  assignElementsToMembers(csm.state_mu_x_filter, y, index);
-  assignElementsToMembers(csm.state_mu_y_filter, y, index);
-  assignElementsToMembers(csm.state_mu_z_filter, y, index);
-  assignElementsToMembers(csm.state_omega_x_d_filter, y, index);
-  assignElementsToMembers(csm.state_omega_y_d_filter, y, index);
-  assignElementsToMembers(csm.state_omega_z_d_filter, y, index);
+  cim.filter_mu_x.linkStates(y, index);
+  cim.filter_mu_y.linkStates(y, index);
+  cim.filter_mu_z.linkStates(y, index);
+  cim.filter_omega_x_d.linkStates(y, index);
+  cim.filter_omega_y_d.linkStates(y, index);
+  cim.filter_omega_z_d.linkStates(y, index);
 
   assignElementsToMembers(csm.e_tran_pos_I, y, index);
   assignElementsToMembers(csm.e_tran_pos_ref_I, y, index);
@@ -323,12 +331,12 @@ void mrac_geometric_na_ebci::model([[maybe_unused]] const rk4_array<double, NSI>
   int index = 0;
 
   //------------ Fill up the dy for integration  ------------//
-  assignElementsToDxdt(cim.internal_state_mu_x_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_mu_y_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_mu_z_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_x_d_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_y_d_filter, dy, index);
-  assignElementsToDxdt(cim.internal_state_omega_z_d_filter, dy, index);
+  cim.filter_mu_x.writeStateDerivatives(dy, index);
+  cim.filter_mu_y.writeStateDerivatives(dy, index);
+  cim.filter_mu_z.writeStateDerivatives(dy, index);
+  cim.filter_omega_x_d.writeStateDerivatives(dy, index);
+  cim.filter_omega_y_d.writeStateDerivatives(dy, index);
+  cim.filter_omega_z_d.writeStateDerivatives(dy, index);
 
   assignElementsToDxdt(cim.e_tran_pos, dy, index);
   assignElementsToDxdt(cim.e_tran_pos_ref, dy, index);
@@ -474,20 +482,15 @@ void mrac_geometric_na_ebci::compute_translational_control_in_I()
 void mrac_geometric_na_ebci::compute_translational_control_rate()
 {
 
-  // Compute the internal state for rate of change of mu
-  cim.internal_state_mu_x_filter << cip.A_filter_mu * csm.state_mu_x_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(0);
-
-  cim.internal_state_mu_y_filter << cip.A_filter_mu * csm.state_mu_y_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(1);
-
-  cim.internal_state_mu_z_filter << cip.A_filter_mu * csm.state_mu_z_filter
-                                  + cip.B_filter_mu * cim.mu_tran_I(2);
+  // Feed mu to its command filters
+  cim.filter_mu_x.update(cim.mu_tran_I(0));
+  cim.filter_mu_y.update(cim.mu_tran_I(1));
+  cim.filter_mu_z.update(cim.mu_tran_I(2));
 
   // Compute the rate of change of the translational virtual control input
-  cim.mu_tran_I_dot(0) = cip.C_filter_mu * csm.state_mu_x_filter;
-  cim.mu_tran_I_dot(1) = cip.C_filter_mu * csm.state_mu_y_filter;
-  cim.mu_tran_I_dot(2) = cip.C_filter_mu * csm.state_mu_z_filter;
+  cim.mu_tran_I_dot(0) = cim.filter_mu_x.getOutput();
+  cim.mu_tran_I_dot(1) = cim.filter_mu_y.getOutput();
+  cim.mu_tran_I_dot(2) = cim.filter_mu_z.getOutput();
 
 }
 
@@ -555,21 +558,16 @@ void mrac_geometric_na_ebci::compute_u1_R_d()
   // transform the desired angular velocity in the desired frame R_d to the current body frame J
   cim.omega_d = cim.Rji.transpose() * cim.R_d * cim.omega_d_in_K;
 
-  // Compute the internal state for angular acceleration
-  cim.internal_state_omega_x_d_filter << cip.A_filter_omega_d * csm.state_omega_x_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d(0);
-
-  cim.internal_state_omega_y_d_filter << cip.A_filter_omega_d * csm.state_omega_y_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d(1);
-
-  cim.internal_state_omega_z_d_filter << cip.A_filter_omega_d * csm.state_omega_z_d_filter
-                                        + cip.B_filter_omega_d * cim.omega_d(2);
+  // Feed omega_d to its command filters
+  cim.filter_omega_x_d.update(cim.omega_d(0));
+  cim.filter_omega_y_d.update(cim.omega_d(1));
+  cim.filter_omega_z_d.update(cim.omega_d(2));
 
   // Compute the desired angular acceleration
   Eigen::Matrix<double, 3, 1> omega_dot_d_J;
-  omega_dot_d_J(0) = cip.C_filter_omega_d * csm.state_omega_x_d_filter;
-  omega_dot_d_J(1) = cip.C_filter_omega_d * csm.state_omega_y_d_filter;
-  omega_dot_d_J(2) = cip.C_filter_omega_d * csm.state_omega_z_d_filter;
+  omega_dot_d_J(0) = cim.filter_omega_x_d.getOutput();
+  omega_dot_d_J(1) = cim.filter_omega_y_d.getOutput();
+  omega_dot_d_J(2) = cim.filter_omega_z_d.getOutput();
 
   // omega_d is expressed in the current body frame, so the filter output is already its body-frame derivative
   cim.alpha_d = omega_dot_d_J;

@@ -144,6 +144,13 @@ void mrac_omega::init() {
 	y.fill(0.0);
 	dy.fill(0.0);
 
+	// Command filters
+	cim.filter_roll_d.setMatrices(A_filter_roll_ref, B_filter_roll_ref, C_filter_roll_ref);
+	cim.filter_pitch_d.setMatrices(A_filter_pitch_ref, B_filter_pitch_ref, C_filter_pitch_ref);
+	cim.filter_omega_x_d.setMatrices(A_filter_roll_dot_ref, B_filter_roll_dot_ref, C_filter_roll_dot_ref);
+	cim.filter_omega_y_d.setMatrices(A_filter_pitch_dot_ref, B_filter_pitch_dot_ref, C_filter_pitch_dot_ref);
+	cim.filter_omega_z_d.setMatrices(A_filter_yaw_dot_ref, B_filter_yaw_dot_ref, C_filter_yaw_dot_ref);
+
 	/// Translational - Initialize matrices
 	// Initialize to zero the 6x6 matrix and set the top-right 3x3 block as follows
 	initMat(cip.A_tran);
@@ -256,11 +263,11 @@ void mrac_omega::assign_from_rk4()
 {
 	//------------ assign after integration  ------------//
 	int index = 0;
-	assignElementsToMembers(csm.state_roll_d_filter, y, index);
-	assignElementsToMembers(csm.state_pitch_d_filter, y, index);
-	assignElementsToMembers(csm.state_omega_x_d_filter, y, index);
-	assignElementsToMembers(csm.state_omega_y_d_filter, y, index);
-	assignElementsToMembers(csm.state_omega_z_d_filter, y, index);
+	cim.filter_roll_d.linkStates(y, index);
+	cim.filter_pitch_d.linkStates(y, index);
+	cim.filter_omega_x_d.linkStates(y, index);
+	cim.filter_omega_y_d.linkStates(y, index);
+	cim.filter_omega_z_d.linkStates(y, index);
 	assignElementsToMembers(csm.e_tran_pos_I, y, index);
 	assignElementsToMembers(csm.e_tran_pos_ref_I, y, index);
 	assignElementsToMembers(csm.x_tran_ref, y, index);
@@ -281,11 +288,11 @@ void mrac_omega::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_arr
 {
 	//------------ Fill up the dy for integration  ------------//
 	int index = 0;
-	assignElementsToDxdt(cim.internal_state_roll_d_filter, dy, index);
-	assignElementsToDxdt(cim.internal_state_pitch_d_filter, dy, index);
-	assignElementsToDxdt(cim.internal_state_omega_x_d_filter, dy, index);
-	assignElementsToDxdt(cim.internal_state_omega_y_d_filter, dy, index);
-	assignElementsToDxdt(cim.internal_state_omega_z_d_filter, dy, index);
+	cim.filter_roll_d.writeStateDerivatives(dy, index);
+	cim.filter_pitch_d.writeStateDerivatives(dy, index);
+	cim.filter_omega_x_d.writeStateDerivatives(dy, index);
+	cim.filter_omega_y_d.writeStateDerivatives(dy, index);
+	cim.filter_omega_z_d.writeStateDerivatives(dy, index);
 	assignElementsToDxdt(cim.e_tran_pos, dy, index);
 	assignElementsToDxdt(cim.e_tran_pos_ref, dy, index);
 	assignElementsToDxdt(cim.x_tran_ref_dot, dy, index);
@@ -512,17 +519,13 @@ void mrac_omega::compute_u1_eta_d()
 		FLIGHTSTACK_WARNING_THROTTLE(MsgSource::CONTROL, 1000, "SPOOFING ORIENTATION");
 	}
 
-	// Compute the internal state for angular rates
-	cim.internal_state_roll_d_filter << A_filter_roll_ref * csm.state_roll_d_filter
-                                      + B_filter_roll_ref * cim.eta_rot_d(0);
-
-	cim.internal_state_pitch_d_filter << A_filter_pitch_ref * csm.state_pitch_d_filter
-																			+ B_filter_pitch_ref * cim.eta_rot_d(1);
-
+	// Feed the desired roll and pitch to their command filters
+	cim.filter_roll_d.update(cim.eta_rot_d(0));
+	cim.filter_pitch_d.update(cim.eta_rot_d(1));
 
 	// Compute the desired roll and pitch rates
-	cim.eta_rot_rate_d(0) = C_filter_roll_ref * csm.state_roll_d_filter;    
-	cim.eta_rot_rate_d(1) = C_filter_pitch_ref * csm.state_pitch_d_filter;	
+	cim.eta_rot_rate_d(0) = cim.filter_roll_d.getOutput();
+	cim.eta_rot_rate_d(1) = cim.filter_pitch_d.getOutput();
 
 	// Compute the Jacobian with the current orientation
 	cim.Jacobian = jacobianMatrix(cim.eta_rot(0), cim.eta_rot(1));
@@ -530,20 +533,15 @@ void mrac_omega::compute_u1_eta_d()
 	// Compute the desired angular velocities
 	cim.omega_rot_d << cim.Jacobian * cim.eta_rot_rate_d;
 	
-	// Compute the internal state for angular accelration
-	cim.internal_state_omega_x_d_filter << A_filter_roll_dot_ref * csm.state_omega_x_d_filter
-																				+ B_filter_roll_dot_ref * cim.omega_rot_d(0);
-
-	cim.internal_state_omega_y_d_filter << A_filter_pitch_dot_ref * csm.state_omega_y_d_filter
-																				+ B_filter_pitch_dot_ref * cim.omega_rot_d(1);
-
-	cim.internal_state_omega_z_d_filter << A_filter_yaw_dot_ref * csm.state_omega_z_d_filter
-																				+ B_filter_yaw_dot_ref * cim.omega_rot_d(2);
+	// Feed the desired angular velocity to its command filters
+	cim.filter_omega_x_d.update(cim.omega_rot_d(0));
+	cim.filter_omega_y_d.update(cim.omega_rot_d(1));
+	cim.filter_omega_z_d.update(cim.omega_rot_d(2));
 
 	// Compute the desired angular acceleration
-	cim.alpha_rot_d(0) = C_filter_roll_dot_ref * csm.state_omega_x_d_filter;
-	cim.alpha_rot_d(1) = C_filter_pitch_dot_ref * csm.state_omega_y_d_filter;
-	cim.alpha_rot_d(2) = C_filter_yaw_dot_ref * csm.state_omega_z_d_filter;	
+	cim.alpha_rot_d(0) = cim.filter_omega_x_d.getOutput();
+	cim.alpha_rot_d(1) = cim.filter_omega_y_d.getOutput();
+	cim.alpha_rot_d(2) = cim.filter_omega_z_d.getOutput();
 }
 
 // Compute the rotational control
