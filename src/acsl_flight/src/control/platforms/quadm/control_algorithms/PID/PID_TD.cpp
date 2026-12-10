@@ -74,17 +74,26 @@ pid::~pid() {
 void pid::read_params(const std::string& jsonFile) {
     // Implementation here
     
-    std::ifstream file(jsonFile);
-	nlohmann::json j;
-	file >> j;
+    const nlohmann::json j = _configuration_::readFile(jsonFile);
 
-    cip.Kp_tran = jsonToMatrix<double, 3, 3>(j["KP_translational"]);
-    cip.Ki_tran = jsonToMatrix<double, 3, 3>(j["KI_translational"]);
-    cip.Kd_tran = jsonToMatrix<double, 3, 3>(j["KD_translational"]);
+  // Only active fields are read; inactive hybrid sections retain their own contracts.
+  const auto input = [&](const std::string& path) -> const nlohmann::json& {
+    return _configuration_::field(j, path, jsonFile);
+  };
+
+    cip.Kp_tran = jsonToMatrix<double, 3, 3>(input("/KP_translational"), jsonFile + ":/KP_translational");
+    _configuration_::positiveDefinite(cip.Kp_tran, jsonFile + ":/KP_translational");
+    cip.Ki_tran = jsonToMatrix<double, 3, 3>(input("/KI_translational"), jsonFile + ":/KI_translational");
+    _configuration_::positiveSemidefinite(cip.Ki_tran, jsonFile + ":/KI_translational");
+    cip.Kd_tran = jsonToMatrix<double, 3, 3>(input("/KD_translational"), jsonFile + ":/KD_translational");
+    _configuration_::positiveDefinite(cip.Kd_tran, jsonFile + ":/KD_translational");
     
-    cip.Kp_rot = jsonToMatrix<double, 3, 3>(j["KP_rotational"]);
-    cip.Ki_rot = jsonToMatrix<double, 3, 3>(j["KI_rotational"]);
-    cip.Kd_rot = jsonToMatrix<double, 3, 3>(j["KD_rotational"]);
+    cip.Kp_rot = jsonToMatrix<double, 3, 3>(input("/KP_rotational"), jsonFile + ":/KP_rotational");
+    _configuration_::positiveDefinite(cip.Kp_rot, jsonFile + ":/KP_rotational");
+    cip.Ki_rot = jsonToMatrix<double, 3, 3>(input("/KI_rotational"), jsonFile + ":/KI_rotational");
+    _configuration_::positiveSemidefinite(cip.Ki_rot, jsonFile + ":/KI_rotational");
+    cip.Kd_rot = jsonToMatrix<double, 3, 3>(input("/KD_rotational"), jsonFile + ":/KD_rotational");
+    _configuration_::positiveDefinite(cip.Kd_rot, jsonFile + ":/KD_rotational");
 
 }
 

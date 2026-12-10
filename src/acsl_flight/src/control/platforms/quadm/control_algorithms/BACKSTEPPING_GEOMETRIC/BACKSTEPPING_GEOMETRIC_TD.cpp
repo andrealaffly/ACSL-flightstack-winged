@@ -153,12 +153,10 @@ double backstepping_geometric::unwrapPsiSimple(double psi_wrapped, ::_quadm_::_b
 // Implementing virtual functions from controller_base
 void backstepping_geometric::read_params(const std::string& jsonFile) {
 	
-	// Create the file stream
-	std::ifstream file(jsonFile);
-	nlohmann::json j;
+	// Read the parameter document with file-specific diagnostics.
+  nlohmann::json j;
   try {
-    if (!file.is_open()) throw std::invalid_argument("Cannot open parameter file: " + jsonFile);
-    j = nlohmann::json::parse(file);
+    j = _configuration_::readFile(jsonFile);
     const auto report = _backstepping_validation_::validate(j, MASS, inertia_matrix_q);
     report.requireCleared();
     FLIGHTSTACK_INFO(MsgSource::CONTROL, "Backstepping parameter sanity check cleared for declared bounds.");
@@ -167,55 +165,80 @@ void backstepping_geometric::read_params(const std::string& jsonFile) {
     throw;
   }
 
+
+  // Only active fields are read; inactive hybrid sections retain their own contracts.
+  const auto input = [&](const std::string& path) -> const nlohmann::json& {
+    return _configuration_::field(j, path, jsonFile);
+  };
   // Controller matrices ----------------------------------------------------------------------------------------------
   // Translational parameters
-  cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_refmod_translational"]);
-  cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_refmod_translational"]);
-  cip.Kd_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_refmod_translational"]);
-  cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_translational"]);
-  cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_translational"]);
-  cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
-  cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
-  cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
-  cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
-  cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
+  cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KP_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KP_refmod_translational");
+  _configuration_::positiveDefinite(cip.Kp_refmod_tran, jsonFile + ":/TRANSLATIONAL/KP_refmod_translational");
+  cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KI_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KI_refmod_translational");
+  _configuration_::positiveSemidefinite(cip.Ki_refmod_tran, jsonFile + ":/TRANSLATIONAL/KI_refmod_translational");
+  cip.Kd_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KD_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KD_refmod_translational");
+  _configuration_::positiveDefinite(cip.Kd_refmod_tran, jsonFile + ":/TRANSLATIONAL/KD_refmod_translational");
+  cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KP_translational"), jsonFile + ":/TRANSLATIONAL/KP_translational");
+  _configuration_::positiveDefinite(cip.Kp_tran, jsonFile + ":/TRANSLATIONAL/KP_translational");
+  cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KI_translational"), jsonFile + ":/TRANSLATIONAL/KI_translational");
+  _configuration_::positiveSemidefinite(cip.Ki_tran, jsonFile + ":/TRANSLATIONAL/KI_translational");
+  cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KD_translational"), jsonFile + ":/TRANSLATIONAL/KD_translational");
+  _configuration_::positiveDefinite(cip.Kd_tran, jsonFile + ":/TRANSLATIONAL/KD_translational");
+  cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(input("/TRANSLATIONAL/Gamma_x_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_x_translational");
+  _configuration_::positiveDefinite(cip.Gamma_x_tran, jsonFile + ":/TRANSLATIONAL/Gamma_x_translational");
+  cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/Gamma_r_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_r_translational");
+  _configuration_::positiveDefinite(cip.Gamma_r_tran, jsonFile + ":/TRANSLATIONAL/Gamma_r_translational");
+  cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 6, 6>(input("/TRANSLATIONAL/Gamma_Theta_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_Theta_translational");
+  _configuration_::positiveDefinite(cip.Gamma_Theta_tran, jsonFile + ":/TRANSLATIONAL/Gamma_Theta_translational");
+  cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(input("/TRANSLATIONAL/Q_translational"), jsonFile + ":/TRANSLATIONAL/Q_translational");
+  _configuration_::positiveDefinite(cip.Q_tran, jsonFile + ":/TRANSLATIONAL/Q_translational");
 
   // Rotational parameters
-  cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);
-  cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);
+  cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KP_rotational"), jsonFile + ":/ROTATIONAL/KP_rotational");
+  _configuration_::positiveDefinite(cip.Kp_att, jsonFile + ":/ROTATIONAL/KP_rotational");
+  cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KD_rotational"), jsonFile + ":/ROTATIONAL/KD_rotational");
+  _configuration_::positiveDefinite(cip.Kd_att, jsonFile + ":/ROTATIONAL/KD_rotational");
 
   // Differentiator matrices
-  cip.A_filter_mu = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_mu"]);
-  cip.B_filter_mu = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_mu"]);
-  cip.C_filter_mu = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_mu"]);
-  cip.A_filter_omega_d = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_omega_d"]);
-  cip.B_filter_omega_d = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_omega_d"]);
-  cip.C_filter_omega_d = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_omega_d"]);
+  cip.A_filter_mu = jsonToScaledMatrix<double, 2, 2>(input("/FILTERS/A_filter_mu"), jsonFile + ":/FILTERS/A_filter_mu");
+  cip.B_filter_mu = jsonToScaledMatrix<double, 2, 1>(input("/FILTERS/B_filter_mu"), jsonFile + ":/FILTERS/B_filter_mu");
+  cip.C_filter_mu = jsonToScaledMatrix<double, 1, 2>(input("/FILTERS/C_filter_mu"), jsonFile + ":/FILTERS/C_filter_mu");
+  cip.A_filter_omega_d = jsonToScaledMatrix<double, 2, 2>(input("/FILTERS/A_filter_omega_d"), jsonFile + ":/FILTERS/A_filter_omega_d");
+  cip.B_filter_omega_d = jsonToScaledMatrix<double, 2, 1>(input("/FILTERS/B_filter_omega_d"), jsonFile + ":/FILTERS/B_filter_omega_d");
+  cip.C_filter_omega_d = jsonToScaledMatrix<double, 1, 2>(input("/FILTERS/C_filter_omega_d"), jsonFile + ":/FILTERS/C_filter_omega_d");
 
   // Robustification Parameters
-  cip.dead_zone_delta_translational = j["ROBUSTIFICATION"]["dead_zone_delta_translational"];
-  cip.dead_zone_e0_translational = j["ROBUSTIFICATION"]["dead_zone_e0_translational"];
-  cip.sigma_x_translational = j["ROBUSTIFICATION"]["sigma_x_translational"];
-  cip.sigma_r_translational = j["ROBUSTIFICATION"]["sigma_r_translational"];
-  cip.sigma_Theta_translational = j["ROBUSTIFICATION"]["sigma_Theta_translational"];
-  cip.projection_x_max_x_translational = j["ROBUSTIFICATION"]["projection_x_max_x_translational"];
-  cip.projection_epsilon_x_translational = j["ROBUSTIFICATION"]["projection_epsilon_x_translational"];
-  cip.projection_x_max_r_translational = j["ROBUSTIFICATION"]["projection_x_max_r_translational"];
-  cip.projection_epsilon_r_translational = j["ROBUSTIFICATION"]["projection_epsilon_r_translational"];
-  cip.projection_x_max_Theta_translational = j["ROBUSTIFICATION"]["projection_x_max_Theta_translational"];
-  cip.projection_epsilon_Theta_translational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_translational"];
+  cip.dead_zone_delta_translational = _configuration_::deadZoneDelta(input("/ROBUSTIFICATION/dead_zone_delta_translational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_delta_translational");
+  cip.dead_zone_e0_translational = _configuration_::positive(input("/ROBUSTIFICATION/dead_zone_e0_translational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_translational");
+  _configuration_::deadZonePair(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational, jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_translational");
+  cip.sigma_x_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_x_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_x_translational");
+  cip.sigma_r_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_r_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_r_translational");
+  cip.sigma_Theta_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_Theta_translational");
+  cip.projection_x_max_x_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_x_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_x_translational");
+  cip.projection_epsilon_x_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_x_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_translational");
+  _configuration_::projectionPair(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_translational");
+  cip.projection_x_max_r_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_r_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_r_translational");
+  cip.projection_epsilon_r_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_r_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_translational");
+  _configuration_::projectionPair(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_translational");
+  cip.projection_x_max_Theta_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_Theta_translational");
+  cip.projection_epsilon_Theta_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_translational");
+  _configuration_::projectionPair(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_translational");
 
-  cip.projection_x_max_Theta_rotational = j["ROBUSTIFICATION"]["projection_x_max_Theta_rotational"];
-  cip.projection_epsilon_Theta_rotational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_rotational"];
+  cip.projection_x_max_Theta_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_Theta_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_Theta_rotational");
+  cip.projection_epsilon_Theta_rotational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_Theta_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_rotational");
+  _configuration_::projectionPair(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_rotational");
 
   // Adaptive backstepping parameters
-  cip.K_backstepping = jsonToScaledMatrix<double, 3, 3>(j["BACKSTEPPING"]["K"]);
-  cip.kappa_backstepping = j["BACKSTEPPING"]["kappa"];
-  cip.Gamma_adap = jsonToScaledMatrix<double, 9, 9>(j["BACKSTEPPING"]["Gamma_adap"]);
-  cip.use_constraint = j["BACKSTEPPING"]["use_constraint"];
-  cip.robust_mu = j["BACKSTEPPING"]["robust_mu"];
-  cip.s_max = j["BACKSTEPPING"]["s_max"];
-  cip.M_constraint = jsonToScaledMatrix<double, 3, 3>(j["BACKSTEPPING"]["M_constraint"]);
+  cip.K_backstepping = jsonToScaledMatrix<double, 3, 3>(input("/BACKSTEPPING/K"), jsonFile + ":/BACKSTEPPING/K");
+  _configuration_::positiveDefinite(cip.K_backstepping, jsonFile + ":/BACKSTEPPING/K");
+  cip.kappa_backstepping = _configuration_::positive(input("/BACKSTEPPING/kappa"), jsonFile + ":/BACKSTEPPING/kappa");
+  cip.Gamma_adap = jsonToScaledMatrix<double, 9, 9>(input("/BACKSTEPPING/Gamma_adap"), jsonFile + ":/BACKSTEPPING/Gamma_adap");
+  _configuration_::positiveDefinite(cip.Gamma_adap, jsonFile + ":/BACKSTEPPING/Gamma_adap");
+  cip.use_constraint = _configuration_::boolean(input("/BACKSTEPPING/use_constraint"), jsonFile + ":/BACKSTEPPING/use_constraint");
+  cip.robust_mu = _configuration_::nonnegative(input("/BACKSTEPPING/robust_mu"), jsonFile + ":/BACKSTEPPING/robust_mu");
+  cip.s_max = _configuration_::positive(input("/BACKSTEPPING/s_max"), jsonFile + ":/BACKSTEPPING/s_max");
+  cip.M_constraint = jsonToScaledMatrix<double, 3, 3>(input("/BACKSTEPPING/M_constraint"), jsonFile + ":/BACKSTEPPING/M_constraint");
+  _configuration_::positiveDefinite(cip.M_constraint, jsonFile + ":/BACKSTEPPING/M_constraint");
 
   if (cip.robust_mu < 0.0) {
     throw std::invalid_argument("BACKSTEPPING.robust_mu must be nonnegative.");
@@ -280,7 +303,9 @@ void backstepping_geometric::init() {
   cip.B_ref_tran.block<3, 3>(3, 0) = (1.0 / MASS) * Matrix3d::Identity();
 
   // Solve the continuous Lyapunov equation to compute P_translational
+  _configuration_::hurwitz(cip.A_ref_tran, "quadm/BACKSTEPPING_GEOMETRIC/cip.A_ref_tran");
   cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
+  _configuration_::positiveDefinite(cip.P_tran, "quadm/BACKSTEPPING_GEOMETRIC/cip.P_tran");
 
 }
 

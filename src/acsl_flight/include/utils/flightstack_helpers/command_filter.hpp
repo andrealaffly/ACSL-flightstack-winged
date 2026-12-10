@@ -56,6 +56,8 @@
 #ifndef COMMAND_FILTER_HPP_
 #define COMMAND_FILTER_HPP_
 
+#include "configuration_validation.hpp"
+
 #include <cstddef>                       // std::size_t
 #include <Eigen/Dense>                   // Include the Eigen library
 #include <boost/array.hpp>               // Integrated state array of the controllers
@@ -81,10 +83,15 @@ public:
    */
   void setMatrices(const Matrix2& A, const Vector2& B, const RowVector2& C)
   {
+    if (!B.allFinite() || !C.allFinite())
+      _configuration_::fail("CommandFilter/B,C", "filter matrices must be finite");
+    _configuration_::hurwitz(A, "CommandFilter/A");
+    const Vector2 gain = -A.inverse() * B;
+    if (!gain.allFinite()) _configuration_::fail("CommandFilter/A,B", "steady-state gain is not finite");
     A_ = A;
     B_ = B;
     C_ = C;
-    steady_state_gain_ = -A_.inverse() * B_;
+    steady_state_gain_ = gain;
     started_ = false;
   }
 

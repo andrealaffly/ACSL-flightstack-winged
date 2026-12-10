@@ -169,6 +169,9 @@ install(TARGETS
 
 if(BUILD_TESTING)
   enable_testing()
+  add_executable(test_configuration_validation ../../utils/test_configuration_validation.cpp)
+  add_test(NAME configuration_validation
+    COMMAND test_configuration_validation ${CMAKE_CURRENT_SOURCE_DIR}/../..)
   add_executable(test_backstepping_parameters ../../utils/test_backstepping_parameters.cpp)
   add_test(NAME backstepping_parameter_validation
     COMMAND test_backstepping_parameters

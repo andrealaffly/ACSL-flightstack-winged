@@ -36,15 +36,16 @@
  **********************************************************************************************************************/
 
 #include "flight_params.hpp"
+#include "trajectory_validation.hpp"
+#include "global_config.hpp"
 
 namespace _flight_params_
 {
     // Define the parameter reader function
     flight_params FlightConfigReader::readFlightConfig(const std::string& jsonFile)
     {
-        std::ifstream file(jsonFile);
-        json j;
-        file >> j;
+        const json j = _configuration_::readFile(jsonFile);
+        _configuration_::flightSettings(j, jsonFile);
 
         flight_params read;
         read.arm_time = j["FlightMainParams"]["arm_time"];
@@ -64,14 +65,6 @@ namespace _flight_params_
             read.motor_failure.motor_id                   = mf["motor_id"];
             read.motor_failure.failure_time_after_takeoff = mf["failure_time_after_takeoff"];
             read.motor_failure.total_efficiency           = mf["total_efficiency"];
-
-            if (read.motor_failure.motor_id < 1 || read.motor_failure.motor_id > 8 ||
-                read.motor_failure.failure_time_after_takeoff < 0.0 ||
-                read.motor_failure.total_efficiency < 0.0 || read.motor_failure.total_efficiency > 1.0) {
-                FLIGHTSTACK_FATAL(MsgSource::PARAMS, "MotorFailureParams: motor_id must be 1..8, failure_time_after_takeoff >= 0 and "
-                                  "total_efficiency 0..1");
-                std::exit(EXIT_FAILURE);
-            }
         }
 
         // Read in the trajectory info from the trajectory file.
@@ -88,6 +81,8 @@ namespace _flight_params_
         // Define the end time 
         // Disarm after the flight ends. this will be a second after landing.
         read.end_time = read.landing_end_time + DISARM_AFTER_LANDING_BUFFER_TIME;
+        _configuration_::flightSchedule(read.start_time, read.traj_params.waypoint_times_.back(),
+            read.hover_time, read.landing_start_time, read.landing_end_time, read.end_time, jsonFile);
 
         // If you are running with no vision fusion - send out a warning.
         if (!read.vio && !read.mocap)
@@ -191,22 +186,13 @@ namespace _flight_params_
         // Create objecto to return
         PiecewisePolynomialTrajectoryInfo piecewise_polynomial_trajectory_info_;
 
-        std::ifstream file(jsonFile);
-        if (!file.is_open()) {
-            throw std::runtime_error("Could not open file: " + jsonFile);
-        }
-
-        nlohmann::json j;
-        file >> j;
-        
-        piecewise_polynomial_trajectory_info_.waypoint_times_ = 
-            j["waypoint_times"].get<std::vector<double>>();
-        
-        piecewise_polynomial_trajectory_info_.piecewise_polynomial_coefficients_ = 
-            j["piecewise_polynomial_coefficients"].get<std::vector<std::vector<double>>>();
-        
-        piecewise_polynomial_trajectory_info_.num_waypts = 
-            piecewise_polynomial_trajectory_info_.waypoint_times_.size();
+        const auto data = _configuration_::trajectory(_configuration_::readFile(jsonFile), jsonFile);
+#if !SIMULATION_LOCKSTEP
+        _configuration_::localMissionBoundaries(data, jsonFile);
+#endif
+        piecewise_polynomial_trajectory_info_.waypoint_times_ = data.times;
+        piecewise_polynomial_trajectory_info_.piecewise_polynomial_coefficients_ = data.coefficients;
+        piecewise_polynomial_trajectory_info_.num_waypts = static_cast<int>(data.times.size());
 
         return piecewise_polynomial_trajectory_info_;
     }

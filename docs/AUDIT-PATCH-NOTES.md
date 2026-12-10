@@ -405,3 +405,18 @@ The new finding gives matching equations and gain dimensions, coherent full-atti
 The unchanged shared kernel at eleven functions, plus a host-only leakage extension, passed 458,427 checks: 12,000 randomized raw/robust identity cases, 450 actual/planned orientation pairs, 24 synthetic 100 Hz rigid-body runs with exact all-axis half-turn starts, and 18 generator exceptional-geometry cases. The largest final attitude error was 0.000969760 rad in those runs. These are host checks, not a production adapter build, full-vehicle simulation or flight evidence. No flight gains were chosen.
 
 The [new finding](audit-review/2026-12-10/Findings.md#cs-07--fs-017--fs-032-non-euler-qrbp-proposal-reusing-yaw-06) records the equations, assumptions, diff and reproducible checks. The [README](audit-review/2026-12-10/README.md#files-to-upload-for-this-documentation-increment) separates the audit work list from the three documentation files to upload. Production implementation, tuning and validation remain the next increment. No push or message to Giri was performed.
+
+
+## FS-024 follow-up — December 10, 2026
+
+Base: dev a3563f8. The [configuration validation report](audit-review/2026-12-10/FS-024-Configuration-Validation.md)
+records the implemented startup checks, host verification and remaining production acceptance.
+
+- Enforce exact finite matrix reads and active non-NMPC gain/robustification contracts.
+- Check command filters before inversion and reference matrices before the legacy Lyapunov solves.
+- Check flight timing, strict integer/boolean fields and polynomial structure/phase compatibility.
+- Reduce MRAC_OBSERVER's rotational Gamma_Theta JSON to the 12×12 block already consumed.
+- Retain the specialized hybrid and CS-05 startup gates, current 100 Hz period, gains and actuator policy.
+
+This additive entry does not rewrite the original implementation table or imply closure of
+FS-022/FS-023, controller-specific mathematical qualifications or NMPC-specific validation.

@@ -101,10 +101,8 @@ double mrac_geometric_2l::unwrapPsiSimple(double psi_wrapped, ::_quadm_::_mrac_g
 // Implementing virtual functions from controller_base
 void mrac_geometric_2l::read_params(const std::string& jsonFile) {
 	
-	// Create the file stream
-	std::ifstream file(jsonFile);
-	nlohmann::json j;
-	file >> j;
+	// Read the parameter document with file-specific diagnostics.
+	const nlohmann::json j = _configuration_::readFile(jsonFile);
 
   // Controller matrices ----------------------------------------------------------------------------------------------
   // Select the position and attitude reference architecture during construction.

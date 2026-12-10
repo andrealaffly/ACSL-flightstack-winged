@@ -38,6 +38,8 @@
 #ifndef HELPER_FUNCTIONS_HPP_
 #define HELPER_FUNCTIONS_HPP_
 
+#include "configuration_validation.hpp"
+
 #include <array>                         // Include the header for std::array
 #include <Eigen/Dense>                   // Include the Eigen library
 #include <nlohmann/json.hpp>             // Include the nlohmann JSON library
@@ -192,38 +194,18 @@ namespace _utilities_
     // Example usage : Eigen::Matrix<double, 3, 3> matrix3x3_double = jsonToMatrix<double, 3, 3>(jsonMatrix);
     // Example usage : Eigen::Matrix<float, 4, 4> matrix4x4_float = jsonToMatrix<float, 4, 4>(jsonMatrix);
     template<typename Scalar, int Rows, int Cols>
-    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToMatrix(const nlohmann::json& jsonMatrix) {
-        Eigen::Matrix<Scalar, Rows, Cols> matrix;
-        for (int i = 0; i < Rows; ++i) {
-            for (int j = 0; j < Cols; ++j) {
-                matrix(i, j) = jsonMatrix[i][j];
-            }
-        }
-        return matrix;
+    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToMatrix(const nlohmann::json& jsonMatrix,
+                                                        const std::string& path = "matrix") {
+        return _configuration_::matrix<Scalar, Rows, Cols>(jsonMatrix, path);
     }
 
     // Helper funtion to extract matrices with a scaling factor from json files.
     // Example usage: Eigen::Matrix<double, 3, 3> matrix3x3_double = jsonToScaledMatrix<double, 3, 3>(jsonMatrix);
     // Example usage: Eigen::Matrix<float, 3, 3> matrix3x3_double = jsonToScaledMatrix<float, 3, 3>(jsonMatrix);
     template<typename Scalar, int Rows, int Cols>
-    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix(const nlohmann::json& jsonMatrix) {
-        
-        // Extract the scaling coefficient
-        Scalar scaling_coef = jsonMatrix["scaling_coef"];
-
-        // Iniliatize the Eigen matrix
-        Eigen::Matrix<Scalar, Rows, Cols> matrix;
-
-        // Populate the Eigen matrix with the values form the JSON, sclaed by the scaling coefficient
-        for (int i = 0; i < Rows; ++i) {
-		    for (int j = 0; j < Cols; ++j) {
-			    matrix(i, j) = jsonMatrix["matrix"][i][j];
-            }
-	    }
-
-        matrix *= scaling_coef;
-
-        return matrix;
+    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix(const nlohmann::json& jsonMatrix,
+                                                              const std::string& path = "scaled matrix") {
+        return _configuration_::scaledMatrix<Scalar, Rows, Cols>(jsonMatrix, path);
     }
 
     // Inline template function to check NaN for scalar values
@@ -569,16 +551,9 @@ namespace _utilities_
     // Extract a dynamically sized Eigen::MatrixXd from JSON with scaling
     // Expects JSON like: { "matrix": [[...],...], "scaling_coef": value }
     // Example usage: Eigen::MatrixXd Q = jsonToScaledMatrixXd(j["COST"]["Q_diagonal"], 1, 12);
-    inline Eigen::MatrixXd jsonToScaledMatrixXd(const nlohmann::json& jsonMatrix, int rows, int cols)
-    {
-        double scaling_coef = jsonMatrix["scaling_coef"];
-        const auto& arr = jsonMatrix["matrix"];
-        Eigen::MatrixXd matrix(rows, cols);
-        for (int i = 0; i < rows; ++i)
-            for (int j = 0; j < cols; ++j)
-                matrix(i, j) = arr[i][j];
-        matrix *= scaling_coef;
-        return matrix;
+    inline Eigen::MatrixXd jsonToScaledMatrixXd(const nlohmann::json& jsonMatrix, int rows, int cols,
+                                               const std::string& path = "dynamic scaled matrix") {
+        return _configuration_::scaledMatrixXd(jsonMatrix, rows, cols, path);
     }
 
 } // namespace _utilities_

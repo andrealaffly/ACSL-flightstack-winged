@@ -3831,3 +3831,19 @@ deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else root/'src/acsl_flight/i
 exe=work/'check';subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(root/'src/acsl_flight/include/utils/flightstack_helpers'),str(source),'-o',str(exe)],check=True)
 subprocess.run([str(exe)],check=True)
 ```
+
+
+## FS-024 — shared numerical configuration validation
+
+**December 10, 2026; base dev a3563f8. Implemented locally; production acceptance pending.**
+
+The [FS-024 review](FS-024-Configuration-Validation.md) records exact shared matrix schemas,
+active numerical contracts for all ten non-NMPC controller entry points, filter initialization,
+flight scheduling and static local-trajectory compatibility. The remaining MRAC_OBSERVER
+30×30-to-12×12 gain-file mismatch is corrected while preserving the block actually consumed.
+
+Existing hybrid and CS-05 startup gates remain active; inactive sections do not become mandatory.
+The 100 Hz period, consumed numerical gains, filter coefficients, control laws and actuator policy
+are preserved. Exact runtime endpoint/query behavior remains under FS-022/FS-023, and sampled
+stability, residual/cascade and physical uncertainty qualifications remain with their existing IDs.
+The report separates the audit work list from the files to upload.

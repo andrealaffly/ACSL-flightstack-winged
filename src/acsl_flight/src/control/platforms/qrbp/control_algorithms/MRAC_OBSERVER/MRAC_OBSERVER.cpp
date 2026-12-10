@@ -93,116 +93,162 @@ mrac_observer::~mrac_observer() {
 // Implementing virtual functions from controller_base
 void mrac_observer::read_params(const std::string& jsonFile) {
     
-    // Create the file stream
-	std::ifstream file(jsonFile);
-	nlohmann::json j;
-	file >> j;
+    // Read the parameter document with file-specific diagnostics.
+	const nlohmann::json j = _configuration_::readFile(jsonFile);
+
+  // Only active fields are read; inactive hybrid sections retain their own contracts.
+  const auto input = [&](const std::string& path) -> const nlohmann::json& {
+    return _configuration_::field(j, path, jsonFile);
+  };
 
 	// Translational Parameters
-	cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_refmod_translational"]);
-	cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_refmod_translational"]);
-	cip.Kd_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_refmod_translational"]);
-	cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_translational"]);
-	cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_translational"]);
-	cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
-	cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
-	cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
-	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
-	cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
+	cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KP_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KP_refmod_translational");
+	_configuration_::positiveDefinite(cip.Kp_refmod_tran, jsonFile + ":/TRANSLATIONAL/KP_refmod_translational");
+	cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KI_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KI_refmod_translational");
+	_configuration_::positiveSemidefinite(cip.Ki_refmod_tran, jsonFile + ":/TRANSLATIONAL/KI_refmod_translational");
+	cip.Kd_refmod_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KD_refmod_translational"), jsonFile + ":/TRANSLATIONAL/KD_refmod_translational");
+	_configuration_::positiveDefinite(cip.Kd_refmod_tran, jsonFile + ":/TRANSLATIONAL/KD_refmod_translational");
+	cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KP_translational"), jsonFile + ":/TRANSLATIONAL/KP_translational");
+	_configuration_::positiveDefinite(cip.Kp_tran, jsonFile + ":/TRANSLATIONAL/KP_translational");
+	cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KI_translational"), jsonFile + ":/TRANSLATIONAL/KI_translational");
+	_configuration_::positiveSemidefinite(cip.Ki_tran, jsonFile + ":/TRANSLATIONAL/KI_translational");
+	cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/KD_translational"), jsonFile + ":/TRANSLATIONAL/KD_translational");
+	_configuration_::positiveDefinite(cip.Kd_tran, jsonFile + ":/TRANSLATIONAL/KD_translational");
+	cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(input("/TRANSLATIONAL/Gamma_x_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_x_translational");
+	_configuration_::positiveDefinite(cip.Gamma_x_tran, jsonFile + ":/TRANSLATIONAL/Gamma_x_translational");
+	cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(input("/TRANSLATIONAL/Gamma_r_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_r_translational");
+	_configuration_::positiveDefinite(cip.Gamma_r_tran, jsonFile + ":/TRANSLATIONAL/Gamma_r_translational");
+	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(input("/TRANSLATIONAL/Gamma_Theta_translational"), jsonFile + ":/TRANSLATIONAL/Gamma_Theta_translational");
+	_configuration_::positiveDefinite(cip.Gamma_Theta_tran, jsonFile + ":/TRANSLATIONAL/Gamma_Theta_translational");
+	cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(input("/TRANSLATIONAL/Q_translational"), jsonFile + ":/TRANSLATIONAL/Q_translational");
+	_configuration_::positiveDefinite(cip.Q_tran, jsonFile + ":/TRANSLATIONAL/Q_translational");
 
 	// Rotational Parameters
-	cip.Kp_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_omega_ref"]);
-	cip.Ki_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KI_omega_ref"]);
-	cip.Kp_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);	
-	cip.Ki_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KI_rotational"]);	
-	cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);	
-	cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
-	cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
-	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
-	cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
+	cip.Kp_omega_ref = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KP_omega_ref"), jsonFile + ":/ROTATIONAL/KP_omega_ref");
+	_configuration_::positiveDefinite(cip.Kp_omega_ref, jsonFile + ":/ROTATIONAL/KP_omega_ref");
+	cip.Ki_omega_ref = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KI_omega_ref"), jsonFile + ":/ROTATIONAL/KI_omega_ref");
+	_configuration_::positiveSemidefinite(cip.Ki_omega_ref, jsonFile + ":/ROTATIONAL/KI_omega_ref");
+	cip.Kp_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KP_rotational"), jsonFile + ":/ROTATIONAL/KP_rotational");
+	_configuration_::positiveDefinite(cip.Kp_rot, jsonFile + ":/ROTATIONAL/KP_rotational");
+	cip.Ki_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KI_rotational"), jsonFile + ":/ROTATIONAL/KI_rotational");
+	_configuration_::positiveSemidefinite(cip.Ki_rot, jsonFile + ":/ROTATIONAL/KI_rotational");
+	cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/KD_rotational"), jsonFile + ":/ROTATIONAL/KD_rotational");
+	_configuration_::positiveDefinite(cip.Kd_rot, jsonFile + ":/ROTATIONAL/KD_rotational");
+	cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/Gamma_x_rotational"), jsonFile + ":/ROTATIONAL/Gamma_x_rotational");
+	_configuration_::positiveDefinite(cip.Gamma_x_rot, jsonFile + ":/ROTATIONAL/Gamma_x_rotational");
+	cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/Gamma_r_rotational"), jsonFile + ":/ROTATIONAL/Gamma_r_rotational");
+	_configuration_::positiveDefinite(cip.Gamma_r_rot, jsonFile + ":/ROTATIONAL/Gamma_r_rotational");
+	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(input("/ROTATIONAL/Gamma_Theta_rotational"), jsonFile + ":/ROTATIONAL/Gamma_Theta_rotational");
+	_configuration_::positiveDefinite(cip.Gamma_Theta_rot, jsonFile + ":/ROTATIONAL/Gamma_Theta_rotational");
+	cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(input("/ROTATIONAL/Q_rotational"), jsonFile + ":/ROTATIONAL/Q_rotational");
+	_configuration_::positiveDefinite(cip.Q_rot, jsonFile + ":/ROTATIONAL/Q_rotational");
 
 	// Robustification Parameters
-	cip.dead_zone_delta_translational = j["ROBUSTIFICATION"]["dead_zone_delta_translational"];
-	cip.dead_zone_e0_translational = j["ROBUSTIFICATION"]["dead_zone_e0_translational"];
-	cip.dead_zone_delta_rotational = j["ROBUSTIFICATION"]["dead_zone_delta_rotational"];
-	cip.dead_zone_e0_rotational = j["ROBUSTIFICATION"]["dead_zone_e0_rotational"];
+	cip.dead_zone_delta_translational = _configuration_::deadZoneDelta(input("/ROBUSTIFICATION/dead_zone_delta_translational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_delta_translational");
+	cip.dead_zone_e0_translational = _configuration_::positive(input("/ROBUSTIFICATION/dead_zone_e0_translational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_translational");
+	_configuration_::deadZonePair(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational, jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_translational");
+	cip.dead_zone_delta_rotational = _configuration_::deadZoneDelta(input("/ROBUSTIFICATION/dead_zone_delta_rotational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_delta_rotational");
+	cip.dead_zone_e0_rotational = _configuration_::positive(input("/ROBUSTIFICATION/dead_zone_e0_rotational"), jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_rotational");
+	_configuration_::deadZonePair(cip.dead_zone_delta_rotational, cip.dead_zone_e0_rotational, jsonFile + ":/ROBUSTIFICATION/dead_zone_e0_rotational");
 
-	cip.sigma_x_translational = j["ROBUSTIFICATION"]["sigma_x_translational"];
-	cip.sigma_r_translational = j["ROBUSTIFICATION"]["sigma_r_translational"];
-	cip.sigma_Theta_translational = j["ROBUSTIFICATION"]["sigma_Theta_translational"];
-	cip.sigma_x_rotational = j["ROBUSTIFICATION"]["sigma_x_rotational"];
-	cip.sigma_r_rotational = j["ROBUSTIFICATION"]["sigma_r_rotational"];
-	cip.sigma_Theta_rotational = j["ROBUSTIFICATION"]["sigma_Theta_rotational"];
+	cip.sigma_x_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_x_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_x_translational");
+	cip.sigma_r_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_r_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_r_translational");
+	cip.sigma_Theta_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/sigma_Theta_translational");
+	cip.sigma_x_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_x_rotational"), jsonFile + ":/ROBUSTIFICATION/sigma_x_rotational");
+	cip.sigma_r_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_r_rotational"), jsonFile + ":/ROBUSTIFICATION/sigma_r_rotational");
+	cip.sigma_Theta_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/sigma_Theta_rotational"), jsonFile + ":/ROBUSTIFICATION/sigma_Theta_rotational");
 
-	cip.projection_x_max_x_translational = j["ROBUSTIFICATION"]["projection_x_max_x_translational"];
-	cip.projection_epsilon_x_translational = j["ROBUSTIFICATION"]["projection_epsilon_x_translational"];
+	cip.projection_x_max_x_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_x_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_x_translational");
+	cip.projection_epsilon_x_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_x_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_translational");
+	_configuration_::projectionPair(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_translational");
 
-	cip.projection_x_max_r_translational = j["ROBUSTIFICATION"]["projection_x_max_r_translational"];
-	cip.projection_epsilon_r_translational = j["ROBUSTIFICATION"]["projection_epsilon_r_translational"];
+	cip.projection_x_max_r_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_r_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_r_translational");
+	cip.projection_epsilon_r_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_r_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_translational");
+	_configuration_::projectionPair(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_translational");
 
-	cip.projection_x_max_Theta_translational = j["ROBUSTIFICATION"]["projection_x_max_Theta_translational"];
-	cip.projection_epsilon_Theta_translational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_translational"];
+	cip.projection_x_max_Theta_translational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_Theta_translational");
+	cip.projection_epsilon_Theta_translational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_Theta_translational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_translational");
+	_configuration_::projectionPair(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_translational");
 
-	cip.projection_x_max_x_rotational = j["ROBUSTIFICATION"]["projection_x_max_x_rotational"]; 
-	cip.projection_epsilon_x_rotational = j["ROBUSTIFICATION"]["projection_epsilon_x_rotational"];
+	cip.projection_x_max_x_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_x_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_x_rotational");
+	cip.projection_epsilon_x_rotational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_x_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_rotational");
+	_configuration_::projectionPair(cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_x_rotational");
 
-	cip.projection_x_max_r_rotational = j["ROBUSTIFICATION"]["projection_x_max_r_rotational"];
-	cip.projection_epsilon_r_rotational = j["ROBUSTIFICATION"]["projection_epsilon_r_rotational"];
+	cip.projection_x_max_r_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_r_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_r_rotational");
+	cip.projection_epsilon_r_rotational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_r_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_rotational");
+	_configuration_::projectionPair(cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_r_rotational");
 
-	cip.projection_x_max_Theta_rotational = j["ROBUSTIFICATION"]["projection_x_max_Theta_rotational"];
-	cip.projection_epsilon_Theta_rotational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_rotational"];	
+	cip.projection_x_max_Theta_rotational = _configuration_::nonnegative(input("/ROBUSTIFICATION/projection_x_max_Theta_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_x_max_Theta_rotational");
+	cip.projection_epsilon_Theta_rotational = _configuration_::positive(input("/ROBUSTIFICATION/projection_epsilon_Theta_rotational"), jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_rotational");
+	_configuration_::projectionPair(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational, jsonFile + ":/ROBUSTIFICATION/projection_epsilon_Theta_rotational");
 
 	// Adaptive observer parameters
-	oip.C_observer = jsonToScaledMatrix<double, 3, 6>(j["OBSERVER"]["C_observer"]);
-	oip.B_observer = jsonToScaledMatrix<double, 6, 3>(j["OBSERVER"]["B_observer"]);
-	oip.L_observer = jsonToScaledMatrix<double, 6, 3>(j["OBSERVER"]["L_observer"]);
-	oip.A_ref_y_observer = jsonToScaledMatrix<double, 6, 6>(j["OBSERVER"]["A_ref_y_observer"]);
-	oip.A_tran_y_observer = jsonToScaledMatrix<double, 6, 6>(j["OBSERVER"]["A_tran_y_observer"]);
-	oip.Gamma_y_observer = jsonToScaledMatrix<double, 3, 3>(j["OBSERVER"]["Gamma_y_observer"]);
-	oip.Gamma_Theta_observer = jsonToScaledMatrix<double, 4, 4>(j["OBSERVER"]["Gamma_Theta_observer"]);
-	oip.Gamma_g_y_observer = jsonToScaledMatrix<double, 3, 3>(j["OBSERVER"]["Gamma_g_y_observer"]);
+	oip.C_observer = jsonToScaledMatrix<double, 3, 6>(input("/OBSERVER/C_observer"), jsonFile + ":/OBSERVER/C_observer");
+	oip.B_observer = jsonToScaledMatrix<double, 6, 3>(input("/OBSERVER/B_observer"), jsonFile + ":/OBSERVER/B_observer");
+	oip.L_observer = jsonToScaledMatrix<double, 6, 3>(input("/OBSERVER/L_observer"), jsonFile + ":/OBSERVER/L_observer");
+	oip.A_ref_y_observer = jsonToScaledMatrix<double, 6, 6>(input("/OBSERVER/A_ref_y_observer"), jsonFile + ":/OBSERVER/A_ref_y_observer");
+	_configuration_::hurwitz(oip.A_ref_y_observer, jsonFile + ":/OBSERVER/A_ref_y_observer");
+	oip.A_tran_y_observer = jsonToScaledMatrix<double, 6, 6>(input("/OBSERVER/A_tran_y_observer"), jsonFile + ":/OBSERVER/A_tran_y_observer");
+	_configuration_::hurwitz(oip.A_tran_y_observer, jsonFile + ":/OBSERVER/A_tran_y_observer");
+	oip.Gamma_y_observer = jsonToScaledMatrix<double, 3, 3>(input("/OBSERVER/Gamma_y_observer"), jsonFile + ":/OBSERVER/Gamma_y_observer");
+	_configuration_::positiveSemidefinite(oip.Gamma_y_observer, jsonFile + ":/OBSERVER/Gamma_y_observer");
+	oip.Gamma_Theta_observer = jsonToScaledMatrix<double, 4, 4>(input("/OBSERVER/Gamma_Theta_observer"), jsonFile + ":/OBSERVER/Gamma_Theta_observer");
+	_configuration_::positiveSemidefinite(oip.Gamma_Theta_observer, jsonFile + ":/OBSERVER/Gamma_Theta_observer");
+	oip.Gamma_g_y_observer = jsonToScaledMatrix<double, 3, 3>(input("/OBSERVER/Gamma_g_y_observer"), jsonFile + ":/OBSERVER/Gamma_g_y_observer");
+	_configuration_::positiveSemidefinite(oip.Gamma_g_y_observer, jsonFile + ":/OBSERVER/Gamma_g_y_observer");
 
-	oip.projection_x_max_K_hat_y_observer = j["OBSERVER"]["projection_x_max_K_hat_y_observer"];
-	oip.projection_epsilon_K_hat_y_observer = j["OBSERVER"]["projection_epsilon_K_hat_y_observer"];
+	oip.projection_x_max_K_hat_y_observer = _configuration_::nonnegative(input("/OBSERVER/projection_x_max_K_hat_y_observer"), jsonFile + ":/OBSERVER/projection_x_max_K_hat_y_observer");
+	oip.projection_epsilon_K_hat_y_observer = _configuration_::positive(input("/OBSERVER/projection_epsilon_K_hat_y_observer"), jsonFile + ":/OBSERVER/projection_epsilon_K_hat_y_observer");
+	_configuration_::projectionPair(oip.projection_x_max_K_hat_y_observer, oip.projection_epsilon_K_hat_y_observer, jsonFile + ":/OBSERVER/projection_epsilon_K_hat_y_observer");
 
-	oip.projection_x_max_Theta_hat_observer = j["OBSERVER"]["projection_x_max_Theta_hat_observer"];
-	oip.projection_epsilon_Theta_hat_observer = j["OBSERVER"]["projection_epsilon_Theta_hat_observer"];
+	oip.projection_x_max_Theta_hat_observer = _configuration_::nonnegative(input("/OBSERVER/projection_x_max_Theta_hat_observer"), jsonFile + ":/OBSERVER/projection_x_max_Theta_hat_observer");
+	oip.projection_epsilon_Theta_hat_observer = _configuration_::positive(input("/OBSERVER/projection_epsilon_Theta_hat_observer"), jsonFile + ":/OBSERVER/projection_epsilon_Theta_hat_observer");
+	_configuration_::projectionPair(oip.projection_x_max_Theta_hat_observer, oip.projection_epsilon_Theta_hat_observer, jsonFile + ":/OBSERVER/projection_epsilon_Theta_hat_observer");
 
-	oip.projection_x_max_K_hat_g_y_observer = j["OBSERVER"]["projection_x_max_K_hat_g_y_observer"];
-	oip.projection_epsilon_K_hat_g_y_observer = j["OBSERVER"]["projection_epsilon_K_hat_g_y_observer"];
+	oip.projection_x_max_K_hat_g_y_observer = _configuration_::nonnegative(input("/OBSERVER/projection_x_max_K_hat_g_y_observer"), jsonFile + ":/OBSERVER/projection_x_max_K_hat_g_y_observer");
+	oip.projection_epsilon_K_hat_g_y_observer = _configuration_::positive(input("/OBSERVER/projection_epsilon_K_hat_g_y_observer"), jsonFile + ":/OBSERVER/projection_epsilon_K_hat_g_y_observer");
+	_configuration_::projectionPair(oip.projection_x_max_K_hat_g_y_observer, oip.projection_epsilon_K_hat_g_y_observer, jsonFile + ":/OBSERVER/projection_epsilon_K_hat_g_y_observer");
 
-	oip.lambda_bar_observer = j["OBSERVER"]["lambda_bar_observer"];
-	oip.theta_bar_observer = j["OBSERVER"]["theta_bar_observer"];
+	oip.lambda_bar_observer = _configuration_::positive(input("/OBSERVER/lambda_bar_observer"), jsonFile + ":/OBSERVER/lambda_bar_observer");
+	oip.theta_bar_observer = _configuration_::nonnegative(input("/OBSERVER/theta_bar_observer"), jsonFile + ":/OBSERVER/theta_bar_observer");
 
-	oip.K_ye_observer = jsonToScaledMatrix<double, 3, 3>(j["OBSERVER"]["K_ye_observer"]);
-	oip.Theta_e_observer = jsonToScaledMatrix<double, 4, 3>(j["OBSERVER"]["Theta_e_observer"]);
-	oip.K_gye_observer = jsonToScaledMatrix<double, 3, 3>(j["OBSERVER"]["K_gye_observer"]);
+	oip.K_ye_observer = jsonToScaledMatrix<double, 3, 3>(input("/OBSERVER/K_ye_observer"), jsonFile + ":/OBSERVER/K_ye_observer");
+	oip.Theta_e_observer = jsonToScaledMatrix<double, 4, 3>(input("/OBSERVER/Theta_e_observer"), jsonFile + ":/OBSERVER/Theta_e_observer");
+	oip.K_gye_observer = jsonToScaledMatrix<double, 3, 3>(input("/OBSERVER/K_gye_observer"), jsonFile + ":/OBSERVER/K_gye_observer");
 
 	// Adaptive differentiator parameters
-	dip.C_diff = jsonToScaledMatrix<double, 3, 6>(j["DIFFERENTIATOR"]["C_differentiator"]);
-	dip.B_diff = jsonToScaledMatrix<double, 6, 3>(j["DIFFERENTIATOR"]["B_differentiator"]);
-	dip.L_diff = jsonToScaledMatrix<double, 6, 3>(j["DIFFERENTIATOR"]["L_differentiator"]);
-	dip.A_ref_y_diff = jsonToScaledMatrix<double, 6, 6>(j["DIFFERENTIATOR"]["A_ref_y_differentiator"]);
-	dip.A_tran_y_diff = jsonToScaledMatrix<double, 6, 6>(j["DIFFERENTIATOR"]["A_tran_y_differentiator"]);
-	dip.Gamma_y_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["Gamma_y_differentiator"]);
-	dip.Gamma_Theta_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["Gamma_Theta_differentiator"]);
-	dip.Gamma_g_y_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["Gamma_g_y_differentiator"]);
+	dip.C_diff = jsonToScaledMatrix<double, 3, 6>(input("/DIFFERENTIATOR/C_differentiator"), jsonFile + ":/DIFFERENTIATOR/C_differentiator");
+	dip.B_diff = jsonToScaledMatrix<double, 6, 3>(input("/DIFFERENTIATOR/B_differentiator"), jsonFile + ":/DIFFERENTIATOR/B_differentiator");
+	dip.L_diff = jsonToScaledMatrix<double, 6, 3>(input("/DIFFERENTIATOR/L_differentiator"), jsonFile + ":/DIFFERENTIATOR/L_differentiator");
+	dip.A_ref_y_diff = jsonToScaledMatrix<double, 6, 6>(input("/DIFFERENTIATOR/A_ref_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/A_ref_y_differentiator");
+	_configuration_::hurwitz(dip.A_ref_y_diff, jsonFile + ":/DIFFERENTIATOR/A_ref_y_differentiator");
+	dip.A_tran_y_diff = jsonToScaledMatrix<double, 6, 6>(input("/DIFFERENTIATOR/A_tran_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/A_tran_y_differentiator");
+	_configuration_::hurwitz(dip.A_tran_y_diff, jsonFile + ":/DIFFERENTIATOR/A_tran_y_differentiator");
+	dip.Gamma_y_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/Gamma_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/Gamma_y_differentiator");
+	_configuration_::positiveSemidefinite(dip.Gamma_y_diff, jsonFile + ":/DIFFERENTIATOR/Gamma_y_differentiator");
+	dip.Gamma_Theta_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/Gamma_Theta_differentiator"), jsonFile + ":/DIFFERENTIATOR/Gamma_Theta_differentiator");
+	_configuration_::positiveSemidefinite(dip.Gamma_Theta_diff, jsonFile + ":/DIFFERENTIATOR/Gamma_Theta_differentiator");
+	dip.Gamma_g_y_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/Gamma_g_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/Gamma_g_y_differentiator");
+	_configuration_::positiveSemidefinite(dip.Gamma_g_y_diff, jsonFile + ":/DIFFERENTIATOR/Gamma_g_y_differentiator");
 
-	dip.projection_x_max_K_hat_y_diff = j["DIFFERENTIATOR"]["projection_x_max_K_hat_y_differentiator"];
-	dip.projection_epsilon_K_hat_y_diff = j["DIFFERENTIATOR"]["projection_epsilon_K_hat_y_differentiator"];
+	dip.projection_x_max_K_hat_y_diff = _configuration_::nonnegative(input("/DIFFERENTIATOR/projection_x_max_K_hat_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_x_max_K_hat_y_differentiator");
+	dip.projection_epsilon_K_hat_y_diff = _configuration_::positive(input("/DIFFERENTIATOR/projection_epsilon_K_hat_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_epsilon_K_hat_y_differentiator");
+	_configuration_::projectionPair(dip.projection_x_max_K_hat_y_diff, dip.projection_epsilon_K_hat_y_diff, jsonFile + ":/DIFFERENTIATOR/projection_epsilon_K_hat_y_differentiator");
 
-	dip.projection_x_max_Theta_hat_diff = j["DIFFERENTIATOR"]["projection_x_max_Theta_hat_differentiator"];
-	dip.projection_epsilon_Theta_hat_diff = j["DIFFERENTIATOR"]["projection_epsilon_Theta_hat_differentiator"];
+	dip.projection_x_max_Theta_hat_diff = _configuration_::nonnegative(input("/DIFFERENTIATOR/projection_x_max_Theta_hat_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_x_max_Theta_hat_differentiator");
+	dip.projection_epsilon_Theta_hat_diff = _configuration_::positive(input("/DIFFERENTIATOR/projection_epsilon_Theta_hat_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_epsilon_Theta_hat_differentiator");
+	_configuration_::projectionPair(dip.projection_x_max_Theta_hat_diff, dip.projection_epsilon_Theta_hat_diff, jsonFile + ":/DIFFERENTIATOR/projection_epsilon_Theta_hat_differentiator");
 
-	dip.projection_x_max_K_hat_g_y_diff = j["DIFFERENTIATOR"]["projection_x_max_K_hat_g_y_differentiator"];
-	dip.projection_epsilon_K_hat_g_y_diff = j["DIFFERENTIATOR"]["projection_epsilon_K_hat_g_y_differentiator"];
+	dip.projection_x_max_K_hat_g_y_diff = _configuration_::nonnegative(input("/DIFFERENTIATOR/projection_x_max_K_hat_g_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_x_max_K_hat_g_y_differentiator");
+	dip.projection_epsilon_K_hat_g_y_diff = _configuration_::positive(input("/DIFFERENTIATOR/projection_epsilon_K_hat_g_y_differentiator"), jsonFile + ":/DIFFERENTIATOR/projection_epsilon_K_hat_g_y_differentiator");
+	_configuration_::projectionPair(dip.projection_x_max_K_hat_g_y_diff, dip.projection_epsilon_K_hat_g_y_diff, jsonFile + ":/DIFFERENTIATOR/projection_epsilon_K_hat_g_y_differentiator");
 
-	dip.lambda_bar_diff = j["DIFFERENTIATOR"]["lambda_bar_differentiator"];
-	dip.theta_bar_diff = j["DIFFERENTIATOR"]["theta_bar_differentiator"];
+	dip.lambda_bar_diff = _configuration_::positive(input("/DIFFERENTIATOR/lambda_bar_differentiator"), jsonFile + ":/DIFFERENTIATOR/lambda_bar_differentiator");
+	dip.theta_bar_diff = _configuration_::nonnegative(input("/DIFFERENTIATOR/theta_bar_differentiator"), jsonFile + ":/DIFFERENTIATOR/theta_bar_differentiator");
 
-	dip.K_ye_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["K_ye_differentiator"]);
-	dip.Theta_e_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["Theta_e_differentiator"]);
-	dip.K_gye_diff = jsonToScaledMatrix<double, 3, 3>(j["DIFFERENTIATOR"]["K_gye_differentiator"]);
+	dip.K_ye_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/K_ye_differentiator"), jsonFile + ":/DIFFERENTIATOR/K_ye_differentiator");
+	dip.Theta_e_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/Theta_e_differentiator"), jsonFile + ":/DIFFERENTIATOR/Theta_e_differentiator");
+	dip.K_gye_diff = jsonToScaledMatrix<double, 3, 3>(input("/DIFFERENTIATOR/K_gye_differentiator"), jsonFile + ":/DIFFERENTIATOR/K_gye_differentiator");
 }
 
 // Implementing virtual functions from controller_base
@@ -245,7 +291,9 @@ void mrac_observer::init() {
 	cip.B_ref_tran.block<3, 3>(3, 0) = (1.0 / MASS) * Matrix3d::Identity();
 
 	// Solve the continuous Lyapunov equation to compute P_translational
+	_configuration_::hurwitz(cip.A_ref_tran, "qrbp/MRAC_OBSERVER/cip.A_ref_tran");
 	cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
+	_configuration_::positiveDefinite(cip.P_tran, "qrbp/MRAC_OBSERVER/cip.P_tran");
 
 	/// Rotational - Initialize matrices
 	// Intialize to zero the 3x3 matrix
@@ -261,7 +309,9 @@ void mrac_observer::init() {
 	cip.B_ref_rot = Matrix3d::Identity();
 
 	// Solve the continuous Lyapunov eequation to compute P_rotational
+	_configuration_::hurwitz(cip.A_ref_rot, "qrbp/MRAC_OBSERVER/cip.A_ref_rot");
 	cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
+	_configuration_::positiveDefinite(cip.P_rot, "qrbp/MRAC_OBSERVER/cip.P_rot");
 }
 
 // Function to update all the states

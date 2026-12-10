@@ -74,19 +74,28 @@ pid_omega::~pid_omega(){
 void pid_omega::read_params(const std::string& jsonFile) {
 
     // Implementation here
-    std::ifstream file(jsonFile);
-    nlohmann::json j;
-    file >> j;
+    const nlohmann::json j = _configuration_::readFile(jsonFile);
+
+  // Only active fields are read; inactive hybrid sections retain their own contracts.
+  const auto input = [&](const std::string& path) -> const nlohmann::json& {
+    return _configuration_::field(j, path, jsonFile);
+  };
 
     // Translational parameters
-    cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KP_translational"]);
-    cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KI_translational"]);
-    cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KD_translational"]);
+    cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KP_translational"), jsonFile + ":/BASELINE/KP_translational");
+    _configuration_::positiveDefinite(cip.Kp_tran, jsonFile + ":/BASELINE/KP_translational");
+    cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KI_translational"), jsonFile + ":/BASELINE/KI_translational");
+    _configuration_::positiveSemidefinite(cip.Ki_tran, jsonFile + ":/BASELINE/KI_translational");
+    cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KD_translational"), jsonFile + ":/BASELINE/KD_translational");
+    _configuration_::positiveDefinite(cip.Kd_tran, jsonFile + ":/BASELINE/KD_translational");
 
     // Rotational parameters
-    cip.Kp_rot = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KP_rotational"]);
-    cip.Ki_rot = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KI_rotational"]);
-    cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(j["BASELINE"]["KD_rotational"]);
+    cip.Kp_rot = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KP_rotational"), jsonFile + ":/BASELINE/KP_rotational");
+    _configuration_::positiveDefinite(cip.Kp_rot, jsonFile + ":/BASELINE/KP_rotational");
+    cip.Ki_rot = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KI_rotational"), jsonFile + ":/BASELINE/KI_rotational");
+    _configuration_::positiveSemidefinite(cip.Ki_rot, jsonFile + ":/BASELINE/KI_rotational");
+    cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(input("/BASELINE/KD_rotational"), jsonFile + ":/BASELINE/KD_rotational");
+    _configuration_::positiveDefinite(cip.Kd_rot, jsonFile + ":/BASELINE/KD_rotational");
     
 }
 

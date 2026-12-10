@@ -1,5 +1,19 @@
 # December 10 controller review: QRBP non-Euler proposal and preceding repairs
 
+## FS-024 configuration validation update
+
+The [FS-024 report](FS-024-Configuration-Validation.md) describes the startup checks,
+MRAC_OBSERVER gain-shape correction, validation coverage and remaining scope.
+
+**Audit work list:** shared readers, non-NMPC active numerical schemas, timing and static
+trajectory compatibility are implemented locally. Production acceptance is pending.
+FS-022/FS-023 runtime trajectory behavior and the existing controller-theorem qualifications
+remain separate. NMPC-specific schemas are not closed by this increment.
+
+**Files to upload:** see the separate upload section in the report and the delivery manifest.
+The update preserves the existing 100 Hz period and consumed gains.
+
+
 ## Current increment: QRBP non-Euler proposal reusing FS-017 / YAW-06
 
 The user confirmed that the Euler cleanup through **dev `cf597e7`** was pushed. This new increment starts at that commit and changes **three audit documents only**. It develops the requested all-attitude alternative using the existing FS-017/YAW-06 quaternion reference, direct-MRAC kernel, complete-storage hysteresis, optional autonomous attitude transient and force/heading generator. The shared source and earlier [derivation.md](derivation.md) are reused unchanged.
