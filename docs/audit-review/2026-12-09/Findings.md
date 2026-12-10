@@ -140,7 +140,7 @@ No new issue code is assigned. This section adds evidence and proposed dispositi
 |---|---|---|
 | WNG-003 | The reviewed implementation could increase weighted parameter-error energy relative to the raw update. | Weighted projection implemented for the three affected CS-05 paths; verification recorded below. Other controller groups remain open. |
 | FS-028 | The uncorrected 10 ms update reaches a rotational column norm of 0.617933, above the outer radius 0.25. | Discrete weighted parameter projection implemented for all four CS-05 adaptive blocks. The counterexample now stays at 0.25 within roundoff. Plant-barrier invariance and other controllers remain open. |
-| FS-032 | The outer-loop matching argument and rotational uncertainty assumptions are incomplete for the equations and bounds used. | Keep open as a proof and model qualification; no replacement MRAC design. |
+| FS-032 | An augmented outer storage reproduces the implemented adaptive multiplier; scalar-mass matching and sufficient full-inertia projection conditions are derived. Drag-frame and off-diagonal gyro residuals still require a declared uncertainty domain. | Partly resolved analytically. Shared parameter validation and startup gate implemented; actual bounds and complete robust/cascade argument remain open. |
 | FS-026 | Force and angular-acceleration filters have low-frequency derivative gains 0.5 and 0.1. The force filter also makes the constructed desired rate differ from the actual rate of the commanded attitude. | Keep Duy Ahn/Giri's tuning task; include both derivative residuals in the analysis. |
 | FS-025 | The nominal stationary-reference small-signal model is locally stable at 100 Hz; Giri reports nonlinear divergence at that rate for the tested mission. | Retuning and nonlinear acceptance remain with Giri at 100 Hz. |
 | FS-017 / YAW-06 | The rotation logarithm returns zero for an exact half-turn matrix and loses accuracy near pi. Force and heading degeneracies also remain. | Document and test the operating domain. No hybrid redesign. |
@@ -638,23 +638,311 @@ index f10035e..d9f3653 100644
 
 ### FS-032 — matching and uncertainty assumptions
 
-**Severity:** High for the claimed adaptive guarantee; no separate flight instability established.
+**Detailed review:** December 9, 2026 (America/New_York). **Scope:** CS-05 only. **Base:** [dev f2b2e02](https://github.com/andrealaffly/ACSL-flightstack-winged/commit/f2b2e02b48ad99273702a2a9c2d97e3480857dc3), including the WNG-003 and FS-028 corrections. **Severity:** High for an unqualified adaptive guarantee; no additional flight instability demonstrated. **Disposition:** Partly resolved analytically, with the authorized parameter sanity checker and startup gate implemented below. Keep FS-032 open for the actual uncertainty specification and complete robust/cascade argument.
 
-**Locations:** [outer-loop reference, baseline and regressor](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/2da0f6cac1f13c053f18963b5f70c62f05cb9465/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp#L377-L408); [rotational regressor and torque](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/2da0f6cac1f13c053f18963b5f70c62f05cb9465/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp#L611-L636).
+**Locations:** [reference-model P](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/f2b2e02b48ad99273702a2a9c2d97e3480857dc3/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp#L268), [outer-loop baseline, regressor and update](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/f2b2e02b48ad99273702a2a9c2d97e3480857dc3/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp#L401), [rotational regressor and update](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/f2b2e02b48ad99273702a2a9c2d97e3480857dc3/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp#L626), [gains](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/f2b2e02b48ad99273702a2a9c2d97e3480857dc3/src/acsl_flight/params/control_algorithms/quadm/BACKSTEPPING_GEOMETRIC/gains_BACKSTEPPING_GEOMETRIC.json), [nominal inertia](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/f2b2e02b48ad99273702a2a9c2d97e3480857dc3/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L231).
 
-**Outer loop:** The nominal baseline includes an independent integral state and separately tuned proportional/derivative gains. P is computed from the reference model. Using this controller's actual scaled gains, the largest eigenvalue of A_baseline^T P + P A_baseline for the six-state proportional/derivative block is **+538.305548**. Thus that expression cannot be replaced by -Q in a derivation. This does not imply that the baseline is unstable.
+**Code, unchanged:**
 
-Exact cancellation of the independent integral term through the baseline-force block of Theta would require that block to be identity, with Frobenius norm sqrt(3), outside the complete Theta matrix's outer radius 0.25. A useful proof must retain the integral state and stabilizing feedback, or state the residual interpretation.
+~~~cpp
+cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
+Matrix<double, 1, 3> e_transpose_p_b = cim.e_tran.transpose() * cip.P_tran * cip.B_tran;
+Matrix<double, 3, 1> v_J = cim.Rij * cim.x_tran_vel;
+cim.outer_loop_regressor << -0.5 * v_J * v_J_norm;
+~~~
 
-The drag regressor is constructed in body coordinates and its learned contribution is applied in inertial coordinates. A constant ideal matrix for arbitrary changing attitude needs justification; otherwise the residual and operating domain must be bounded.
+| Part | Result of this review | Remaining work |
+|---|---|---|
+| Outer PID and adaptive multiplier | An explicit augmented storage function includes the integral state and gives exactly the multiplier used by the code. Its required inequalities hold for the shipped gains. | Include dead zone, leakage, residual forces and the attitude interconnection in the complete guarantee. |
+| Outer ideal parameters | Scalar mass uncertainty has a feasible direct adaptive representation without cancelling the integral feedback. | Declare the allowed mass/drag coefficients and check their joint projection-set membership. |
+| Drag coordinates | A constant body-frame drag matrix generally becomes an attitude-dependent matrix in the inertial force equation. | Bound this residual on the intended domain, or agree on a correction that rotates the learned body force and its adaptation consistently. |
+| Rotational uncertainty/projection | Exact matching for diagonal inertia uncertainty plus linear body moments; a bound covers the omitted off-diagonal gyro terms. A strict coefficient margin gives a sufficient full-inverse-inertia projection inequality. | Verify the bounds and damping inequality for the actual uncertainty set, and include filter and sampled-system effects. |
 
-**Rotational loop:** The nominal gyroscopic compensation uses the full nominal inertia matrix. It is not missing the nominal off-diagonal terms. The three adaptive gyro products exactly span diagonal-inertia uncertainty; arbitrary off-diagonal *uncertainty* introduces squared-rate terms absent from that block. For example, for omega=(p,0,0), the uncertain gyro moment contains terms proportional to Delta J_xz p^2 and Delta J_xy p^2 while all three gyro products are zero. The last regressor block separately handles the residual inertia multiplying the acceleration command. These are adaptive torque coefficients, not a physical inertia identifier.
+#### Outer-loop result: retain the integral state and the implemented update
 
-The actual nominal inertia is non-diagonal. The columnwise projection theorem for diagonal effectiveness cannot silently be applied to its full inverse; see WNG-003. The current nominal damping calculation is positive, but that is not a proof for an unspecified uncertainty set.
+**Correction to the earlier assessment:** The previously reported eigenvalue +538.305548 of `A_baseline^T P_tran + P_tran A_baseline` is correct. It rules out using that six-state quadratic function as the baseline Lyapunov function. It does **not** establish that the implemented adaptive multiplier needs to change. The construction below resolves this particular proof gap for the shipped diagonal gains.
 
-**Proposed disposition:** Derive the joint outer error and integral-state dynamics; exhibit feasible ideal coefficients inside the prescribed inner projection sets; and bound the unmodeled frame and off-diagonal effects on an explicit operating domain. Retain the current direct adaptive structure. No new control law, gain enlargement, inertia estimation or source diff is proposed.
+Let `z = e_tran_pos_I`, `e_p = e_tran_pos`, `e_v = e_tran_vel`, and let `K_p`, `K_i`, `K_d` denote the actual scaled baseline gains. For the nominal mass, exact virtual-force realization and no unmodeled force, the augmented dynamics are
 
-**How to check:** Verify the matching identities algebraically, then evaluate the stated residual bounds with the existing SIL model and declared uncertainty cases. **Confidence:** Structural qualifications and matrix calculation confirmed; a complete alternative robustness proof remains open. **Implemented:** No.
+\[
+\zeta=\begin{bmatrix}z\\e_p\\e_v\end{bmatrix},\qquad
+\dot\zeta=A_a\zeta+B_a\frac{u_a}{m_0},\qquad
+A_a=\begin{bmatrix}0&I&0\\0&0&I\\-K_i&-K_p&-K_d\end{bmatrix},\qquad
+B_a=\begin{bmatrix}0\\0\\I\end{bmatrix}.
+\]
+
+Here `u_a = mu_tran_adaptive`. The reference acceleration cancels through the feedforward actually computed by the code; no assumption that the baseline gains equal the reference-model gains is required.
+
+Partition the current `P_tran` into position and velocity blocks and set `D = P_pv`, `F = P_vv`. Both are diagonal for these gains. Define, for analysis only,
+
+\[
+P_a=\begin{bmatrix}
+K_iD&K_iF&0\\
+FK_i&DK_d+FK_p&D\\
+0&D&F
+\end{bmatrix}.
+\]
+
+The two exact identities are
+
+\[
+\zeta^{\mathsf T}P_aB_a
+=e_p^{\mathsf T}D+e_v^{\mathsf T}F
+=e^{\mathsf T}P_{\rm tran}B_{\rm tran},
+\]
+
+\[
+A_a^{\mathsf T}P_a+P_aA_a
+=-\operatorname{diag}(0,Q_p,Q_v),\qquad
+Q_p=2(DK_p-FK_i),\quad Q_v=2(FK_d-D).
+\]
+
+Using the current JSON scaling gives:
+
+| Quantity | Value |
+|---|---|
+| `diag(D)` | (0.375, 0.3333333333, 0.3333333333) |
+| `diag(F)` | (4.8425, 2.9166666667, 2.6333333333) |
+| Minimum eigenvalue of `P_a` | 0.0314178114 |
+| `diag(Q_p)` | (99.78722547, 141.88258290, 41.26661419) |
+| `diag(Q_v)` | (141.12791584, 171.41638789, 59.05733333) |
+
+Thus `P_a > 0`, `Q_p > 0` and `Q_v > 0`. The derivative is semidefinite in the integral coordinate; it must not be reported as a negative-definite nine-state inequality. For the nominal baseline, `e_p = e_v = 0` can remain invariant only if `K_i z = 0`, hence `z = 0`. All three integral gains are positive. This establishes the continuous nominal PID result.
+
+With exact constant-parameter matching, the unmodified gradient terms also cancel using `P_a`: the sensitivity is exactly the existing `e_transpose_p_b`. A parameter energy scaled by the positive inverse true mass supplies the usual cancellation. The whole-matrix weighted projections are compatible with this scalar input effectiveness. There is no need to store `P_a`, change `P_tran`, add controller states or replace the adaptive multiplier for this result.
+
+The actual dead-zone factor multiplies adaptation, not the entire plant error equation. Where it is below one, an uncancelled parameter-error term remains; leakage and force residuals add further terms. This construction alone does not establish uniform ultimate boundedness of the full augmented state under those terms, the boundedness of the command signals, or a sampled nonlinear flight guarantee.
+
+#### Outer ideal coefficients and the force-frame qualification
+
+Assume constant true mass `m > 0`, unsaturated force realization and the nominal mass `m_0 = 1.28941154 kg`. Split the 6-by-3 translational Theta into its baseline-force and drag blocks, `Theta_b` and `Theta_d`. To retain the same PID dynamics for the mass uncertainty alone, a valid ideal choice is
+
+\[
+K_x^*=0,\qquad K_r^*=0,\qquad
+\Theta_b^*=\left(1-\frac{m}{m_0}\right)I_3.
+\]
+
+Indeed, the total virtual force is then `(m/m_0) mu_baseline`, and gravity and reference acceleration cancel as in the nominal equation. Cancelling the independent integral state with `Theta_b = I` is neither needed nor proposed. That identity would only be required by the earlier attempted reduction that removed the integral dynamics altogether.
+
+If a constant inertial drag coefficient `D_I` satisfies `f_I = D_I phi_b`, then `Theta_d^{*T} = D_I`. The joint inner-ball condition is
+
+\[
+3\left(1-\frac{m}{m_0}\right)^2+\|D_I\|_F^2\leq 0.0225.
+\]
+
+With no drag coefficients, this permits at most **8.6603%** mass mismatch for the inner-set continuous projection argument. The stored outer radius 0.25 would allow **14.4338%** for mass alone, but that larger value is not a substitute for inner-set membership. These are consequences of the existing coefficient coordinates and ball, not newly selected flight tolerances or proposed gain changes. Drag uses part of the same norm allowance.
+
+The code instead builds `phi_b = -0.5 ||v_b|| v_b` in body coordinates and subtracts `Theta_d^T phi_b` directly in inertial coordinates. For a body-fixed quadratic drag model,
+
+\[
+f_I=R D_B\phi_b,
+\]
+
+so the required inertial coefficient is `R D_B`. It is generally time dependent. Even isotropic body drag does not make the current unrotated body regressor an exact constant inertial parametrization.
+
+**Concrete case:** With `D_B = d I` and the same body velocity `(v,0,0)` at zero and 90-degree yaw, the regressor is identical but the inertial drag points along different axes. Considering more than one speed separates this quadratic term from the other linear velocity terms; the extra state and baseline-force regressors do not provide a general constant-matrix remedy.
+
+For a fixed reference attitude `R_0`, the residual left by choosing `D_I = R_0 D_B` is
+
+\[
+r_f=(R-R_0)D_B\phi_b,\qquad
+\|r_f\|\leq \sin(\vartheta/2)\,\|D_B\|\,\|v_b\|^2,
+\]
+
+where `vartheta` is the relative rotation angle between `R` and `R_0`, and the matrix norm is spectral. This bound assumes that the velocity in the drag model is the measured velocity used by the code. Wind or another drag model needs its own residual term. A bounded-residual interpretation therefore needs limits on attitude change, speed and drag coefficients. Small tracking-attitude error does not imply small rotation relative to a fixed inertial frame.
+
+**Proposed disposition:** Prefer specifying and checking the intended residual model before changing the flight law. If exact body-fixed drag compensation is required instead, both the control term and its gradient must use the rotation: `-R Theta_d^T phi_b` and an error multiplier containing `e^T P B R`. Merely changing the control term or swapping velocity frames does not establish the general anisotropic-drag result. No source diff is proposed until that model choice is agreed.
+
+#### Rotational matching: what the present nine terms represent
+
+Write `J = J_0 + Delta J` for the constant symmetric positive-definite true inertia and the nominal full inertia. Let `Delta J_d = diag(delta_1,delta_2,delta_3)` be the diagonal part of the uncertainty and `Delta J_o = Delta J - Delta J_d`. Suppose the modeled body disturbance moment is `C omega`; other moments belong in a residual. With `h` equal to the acceleration command used in both the code's baseline and regressor, define
+
+\[
+\Phi=\begin{bmatrix}\omega_2\omega_3\\\omega_1\omega_3\\\omega_1\omega_2\\\omega\\h\end{bmatrix},\qquad
+\Theta^*=\begin{bmatrix}
+\operatorname{diag}(\delta_2-\delta_3,\delta_3-\delta_1,\delta_1-\delta_2)\\
+C^{\mathsf T}\\
+\Delta J
+\end{bmatrix}.
+\]
+
+Then
+
+\[
+\Delta J h-\omega\times\Delta J\omega+C\omega
+=\Theta^{*\mathsf T}\Phi+r_o,\qquad
+r_o=-\omega\times\Delta J_o\omega,
+\]
+
+\[
+\|r_o\|\leq\|\Delta J_o\|\,\|\omega\|^2.
+\]
+
+The `h` block handles full residual inertia multiplying that command. The missing terms concern the off-diagonal **uncertain gyroscopic** moment. For `omega = (p,0,0)`, all three gyro products vanish while `r_o = (0, Delta J_xz p^2, -Delta J_xy p^2)`. The nominal off-diagonal moment is already present in `omega cross (J_0 omega)`; it is not missing. The adaptive coefficients need not converge to physical inertia parameters.
+
+An explicit coefficient bound follows from this choice:
+
+\[
+\|\theta_j^*\|^2
+=c_j^2+\|C_{j,:}\|^2+\|\Delta J_{:,j}\|^2,
+\quad
+(c_1,c_2,c_3)=(\delta_2-\delta_3,\delta_3-\delta_1,\delta_1-\delta_2).
+\]
+
+No mass, inertia-uncertainty, body-moment or angular-rate range has been declared for this review. Consequently this identity does not certify that the actual ideal columns fit the projection sets or that the residual is small enough.
+
+#### Full-inertia projection: a sufficient condition without a source change
+
+Let `Lambda = J^{-1}`, `E = Theta_hat - Theta_star`, and let `g` be the implemented gradient of the rate-error energy. The raw update is `Y = Gamma_adap Phi g^T`. The full-matrix parameter energy
+
+\[
+V_\Theta=\frac12\operatorname{tr}
+\left(\Lambda E^{\mathsf T}\Gamma_{\rm adap}^{-1}E\right)
+\]
+
+cancels the rotational plant cross term exactly before projection. `Lambda` is used only in this analysis; no inverse-inertia estimate or new runtime calculation is needed.
+
+Independent column projections do not automatically preserve this inequality when `Lambda` is non-diagonal. However, let all ideal-column norms be at most `rho < a`, where `a = 0.15` is the inner radius and `b = 0.25` is the stored outer radius. A sufficient condition for each column is
+
+\[
+\Lambda_{jj}(a-\rho)
+\geq (b+\rho)\sum_{k\ne j}|\Lambda_{jk}|.
+\tag{FS032-P}
+\]
+
+**Derivation:** An active continuous correction has the form `Delta Y_j = -beta_j Gamma_adap theta_hat_j`, with `beta_j >= 0`. Its full-metric trace is bounded above by
+
+\[
+-\beta_j\|\hat\theta_j\|
+\left[\Lambda_{jj}(a-\rho)
+-(b+\rho)\sum_{k\ne j}|\Lambda_{jk}|\right]\leq0.
+\]
+
+Inactive columns and an inactive robust projection gate add zero. The bound uses the FS-028 containment of each stored column and a strict margin for the ideal coefficients; it does not extend an unqualified diagonal-effectiveness theorem to every SPD matrix.
+
+For the completed-step projection, write `Delta = Theta_plus - Theta_candidate`, `E_plus = Theta_plus - Theta_star`, and `W(E) = tr(Lambda E^T Gamma_adap^{-1} E)`. The optimality condition gives `Delta_j = -lambda_j Gamma_adap theta_plus_j` on an active boundary. The same bound with `a` replaced by `b` gives
+
+\[
+W(E_+)-W(E_{\rm candidate})
+=2\operatorname{tr}(\Lambda E_+^{\mathsf T}\Gamma^{-1}\Delta)
+-\operatorname{tr}(\Lambda\Delta^{\mathsf T}\Gamma^{-1}\Delta)\leq0.
+\]
+
+Condition (FS032-P) is stronger and suffices for both projections in exact arithmetic. The implementation's tiny inward roundoff margin was included in the numerical checks. This compares a projected candidate with the same unprojected candidate; it does not assert that integration itself decreases total closed-loop energy.
+
+For the **nominal** QUADM inertia, the largest off-diagonal row sum divided by the corresponding diagonal entry of `J_0^{-1}` is 0.00168472. Condition (FS032-P) permits `rho` up to **0.14932725** when the same bound is used for all columns. These are bounds in the existing coefficient coordinates, not allowable inertia percentages. The condition must hold for every true inertia and associated ideal coefficient matrix in the eventual uncertainty set.
+
+The shipped constraint matrix is scalar, `M = m_c I`. Thus `g = (s_max^2/H^2) s`, and the rate damping is dissipative if
+
+\[
+S(J)=K_d^{\rm att}+\tfrac12(J^{-1}K+KJ^{-1})>0.
+\]
+
+The nominal minimum eigenvalue is **102.43334443**. Positivity must again hold over the true inertia set. This scalar-M argument must not be reused unchanged for arbitrary unequal diagonal constraint weights.
+
+With exact command derivatives, modeled moments and the conditions above, the continuous rotational energy has the bound
+
+\[
+\dot V\leq
+-\frac{\kappa}{s_{\max}^2}\phi^{\mathsf T}K_p^{\rm att}\phi
+-\frac{s_{\max}^2}{H^2}s^{\mathsf T}S(J)s
++\frac{s_{\max}^2}{H^2}s^{\mathsf T}J^{-1}r_o.
+\]
+
+Other body moments and both FS-026 filter residuals require additional terms. Their size, the logarithm domain, thrust-direction error and the 100 Hz implementation remain necessary to a complete guarantee. The nominal projection and damping results alone do not establish barrier invariance in flight.
+
+#### Checks, proposed disposition and handoff
+
+**Checks performed:** JSON gains were loaded with their scaling factors. Independent algebraic/numerical checks reproduced the previous +538.305548 eigenvalue and verified the augmented-storage identity to 2.85e-14, with the positive eigenvalues stated above. Two thousand randomized substitutions checked scalar-mass matching, the full-inertia residual identity and raw full-metric gradient cancellation; maximum absolute residuals were 1.80e-13, 1.97e-18 and 1.37e-12 respectively.
+
+A standalone C++17 harness compiled the actual production projection header using Eigen 3.4, with `-O2 -Wall -Wextra -Werror -pedantic`. Ten thousand continuous-projection cases and ten thousand completed-step cases passed the full-`J_0^{-1}` inequality with a conservative test coefficient bound `rho = 0.14`. That value is a test input, not an approved flight uncertainty specification. The same helper gives a positive full-metric correction, 1.89452608e-7, for a constructed ideal-column example at the unrestricted inner boundary: the strict-margin assumption matters. That operator example does not assert physical realizability of those ideal columns or reachability in flight. Random tests support the algebra; they do not replace a uniform proof over an uncertainty set.
+
+**Remaining audit work, within FS-032:**
+
+1. Specify constant-mass and inertia ranges, linear body-moment coefficients and the force/moment residual model. Verify both the joint translational ball and rotational ideal-column bounds.
+2. Decide whether body-fixed drag is treated as a bounded residual or compensated exactly with consistent frame transport. For the former, supply attitude, speed and wind limits; for the latter, derive a minimal control/update diff before implementation.
+3. Check (FS032-P) and `S(J) > 0` over the declared inertia set. Combine the resulting bounds with dead zone, leakage, both filter residuals and the thrust-direction interconnection.
+4. Retain Giri's nonlinear tuning and acceptance at **100 Hz**. In the existing SIL cases, inspect `H`, state and parameter norms, torque, the actual modeled uncertainty residuals and execution time. A production `colcon build --packages-select acsl_flight`, SIL/HIL and flight validation were not performed in this review.
+
+**Proposed fix:** The verified nominal matching issue is corrected in the analysis above; no source fix is required for that result. General frame compensation or a wider exact uncertainty basis would change the modeled control law, so no unagreed replacement law or speculative source diff is supplied. Giri's original register dispositions remain unchanged. FS-032 in other controller groups, including the CS-07 regressor reduction, remains separate.
+
+**Initial analytical-review impact:** Documentation only. The subsequent authorized parameter/startup implementation is recorded below; it preserves the flight law and adds no control-loop computation.
+
+**Confidence:** The stated identities and conditional inequalities are established for their explicit assumptions and checked against the shipped data. Full robust/cascade closure remains open. **Initial analytical review:** No source change at that stage; the subsequent authorized implementation is recorded below.
+
+
+#### Authorized parameter validation and startup gate
+
+**Authorization:** On December 9, 2026 (America/New_York), Dr. L'Afflitto requested guidelines beside every free JSON input, an offline check identifying unmet conditions, and then explicitly required: “Make sure the control system can not be initiated if the sanity check is not cleared.” This authorizes the shared checker, offline executable, regression test and minimal CMake wiring for CS-05 on dev. No replacement drag law or tuning change was requested.
+
+**Implemented:** The controller calls the shared `validate` function immediately after reading its JSON, then calls `requireCleared()` before loading its internal gains or entering `init()`. The offline executable uses the same function and the same compiled `MASS` and `inertia_matrix_q`. There is no cached clearance file, environment override or bypass flag. `FAIL`, `UNRESOLVED`, missing/null inputs, malformed files and unreadable files all deny startup. Failure reports identify the condition and the computed bound where available. Validation is outside the control loop.
+
+`controlNode` constructs its `controller_` member before creating its timer, actuator/vehicle-command/offboard publishers or subscription. `lockstepNode` constructs the same controller before creating its handshake and step services. An exception from the controller constructor prevents either node from completing construction. Logger and trajectory objects can be constructed earlier; neither creates control commands. The gate is specific to QUADM BACKSTEPPING_GEOMETRIC, including its ordinary and SIL/HIL launch paths.
+
+All editable bounds are in `OFFLINE_VALIDATION` in `gains_BACKSTEPPING_GEOMETRIC.json`. Standard JSON `_comment` strings provide the formulas and selection guidance; `//` comments are not used. The model identifier is set to the implemented `current_unrotated_total`; the other seventeen values are `null`. Therefore the supplied configuration intentionally cannot initialize this controller until the user supplies supported bounds and clears every check. The existing numerical gains, physical constants, filter coefficients, projection parameters and 100 Hz period are preserved.
+
+**Selection/checking algorithm:**
+
+1. Declare one operating domain, including payload, physical uncertainty, initial conditions, speed, body rate, wind, tracking tolerances and all residual bounds. Record their derivation in `residual_bound_basis`. A maximum observed in finitely many samples is not by itself a uniform bound.
+2. Form the symmetric inertia interval box using `E_ij=|J0_ij|*relative_ij+absolute_ij`. Verify `J>0` and `trace(J)/2*I-J>=0` at every distinct affine vertex. These cones are convex, so vertex checks establish these two conditions over the entire box, not merely at samples. Correlated uncertainty that does not fit a physically valid box needs a different representation.
+3. Form the analogous symmetric drag box `|D-D0|<=E_D`, and check positive semidefiniteness at all its vertices. Use `D_bar=max_i sum_j(|D0_ij|+E_Dij)` as a uniform spectral-norm upper bound. Here `D0` contains the aggregate `rho_air*C_d*A` coefficient, in kg/m; it is not a dimensionless drag coefficient or implemented feedforward.
+4. Let `eta=max(|1-m_min/m0|,|1-m_max/m0|)`. Check the joint current-law inner-set inequality `3*eta^2+||abs(D0)+E_D||_F^2<=a_t^2`. The actual `projection_x_max_Theta_translational` supplies `a_t^2`. Mass and drag cannot each consume the full ball independently. The ideal Kx and Kr matrices for this representation are zero.
+5. For each cyclic triple `(i,j,k)`, form `rho_i^2=(E_jj+E_kk)^2+c_i^2+sum_l E_li^2`, where `c_i` bounds the norm of row i of the linear body-moment matrix. Test each ideal column against `a_r^2=projection_x_max_Theta_rotational`, then apply the stronger full-inverse-inertia projection condition below. The shell determines `b_r=sqrt(a_r^2+epsilon_r)`; it is not additional allowed ideal uncertainty.
+6. Establish a uniform positive rotational damping bound, then test the gyro/filter/other residual budget and the requested rate-error tolerance. Check the principal-logarithm, force-direction, heading-construction and scalar-barrier domain assumptions.
+7. Add the drag-frame, wind and other force bounds. Compare the sum against an independently justified admissible outer-loop force budget. Re-run the checker whenever parameters, the declared domain, physical constants or the control model change. Startup always repeats the check on its own loaded JSON.
+
+**Uniform projection bound:** Let `l_i=J0_ii-E_ii`, `u_i=J0_ii+E_ii` and `B_ij=|J0_ij|+E_ij` for `i!=j`, with zero diagonal. The cofactor formulas for a symmetric 3-by-3 inverse give
+
+\[
+\frac{|(J^{-1})_{ij}|}{(J^{-1})_{ii}}
+\le q_{ij}
+=\frac{B_{ik}B_{jk}+B_{ij}u_k}{l_jl_k-B_{jk}^2},\qquad i,j,k\text{ distinct},
+\]
+
+provided the denominator is positive. The implemented sufficient condition is
+
+\[
+a_r-\rho_i-\sum_{j\ne i}q_{ij}(b_r+\rho_j)\ge0.
+\]
+
+A nonpositive denominator or a negative sufficient margin is reported as `UNRESOLVED`: this conservative bound cannot establish the condition. It is not an assertion of instability. The formula accounts for different ideal-column bounds and the full nominal off-diagonal inertia.
+
+**Uniform damping and residual bounds:** Set `d=min_i l_i`, `o=max_i sum_j B_ij`, and `k_max=max_i K_ii`. If `d>o`, the inverse perturbation bound gives
+
+\[
+\|J^{-1}-\operatorname{diag}(J)^{-1}\|_2
+\le\frac{o}{d(d-o)},\qquad
+\underline\sigma
+=\min_i\left(K_{d,ii}^{\rm att}+\frac{K_{ii}}{u_i}\right)
+-\frac{k_{\max}o}{d(d-o)}.
+\]
+
+The checker requires `sigma_lower>0`; otherwise it reports `UNRESOLVED`. A positive lower bound on `lambda_min(J)` is obtained by rational bisection and positive-definiteness tests of every vertex minus the trial bound times I. Concavity of the minimum eigenvalue makes this uniform over the box. Its reciprocal is `L_bar`. With `E_off_bar=max_i sum_{j!=i}E_ij`, the rate-budget test is
+
+\[
+\bar L\,\bar E_{\rm off}\,\bar\omega^2+\bar a_{\rm other}
+<\underline\sigma s_{\rm tol}.
+\]
+
+This is the rotational residual budget for the stated continuous core. In the constrained case, the proof requires `M=m_c I`, and the requested tolerance must satisfy `m_c*s_tol^2<s_max^2`. The other angular-acceleration bound includes command-derivative mismatch and other rate-equation errors. It does not independently settle the attitude-kinematic filter residual or its interconnection.
+
+For the implemented unrotated drag regressor, choosing the fixed coefficient `D` leaves `(R-I)D*phi_B`. The checker uses the arbitrary-attitude bound `D_bar*v_bar^2`; a small attitude tracking error is not substituted for absolute attitude. Wind adds the bound from the Jacobian norm of `v -> ||v||v`:
+
+\[
+\bar f_{\rm total}
+=\bar D\bar v^2
++\tfrac12\bar D(2\bar v+\bar w)\bar w
++\bar f_{\rm other}
+\le\bar f_{\rm admissible}.
+\]
+
+The admissible force budget must come from the outer robust/cascade analysis. The checker cannot certify that an entered budget or supporting text is physically justified. `body_residual_candidate` computes residual-only coefficient bounds for design comparison, but returns `UNRESOLVED` for model implementation and cannot clear startup. No nominal/rotated drag compensation has been added to the flight law.
+
+**Other conditions:** Scaled matrix dimensions, finiteness, symmetry, positivity and diagonal/scalar restrictions are checked; the augmented outer storage and integral reference inequalities are reported per axis. Filter matrices are checked for finite dimensions and continuous Hurwitz A matrices. The actual production discrete-projection initializer checks the adaptive metrics and numerical shell resolvability. These tests do not claim sampled nonlinear filter/controller stability. The new checker uses the existing Eigen, JSON and Boost dependencies. Its inequalities use exact rational arithmetic for the parsed binary-double inputs and scaled gains, with enclosing square-root bounds; it does not round a negative margin into a pass.
+
+**Implementation verification:** The offline validator and regression target compile as C++17 with warnings treated as errors. All 84 parameter/clearance regression cases, nine extracted-production-constructor cases and six CLI/file/exit-status cases pass. The supplied null configuration is blocked. Existing JSON numerical data and the control-loop implementation match the base; original audit-register text is preserved. The constructor harness uses actual parameter members and extracted production constructor/reader/initializer methods with trajectory/logger/ROS surroundings stubbed. No full ROS/PX4 build, SIL/HIL or flight validation was performed because ROS/colcon are unavailable.
+
+**Impact and remaining work:** Startup is now denied unless the declared parameter conditions clear. There is no extra control-loop work, gain adjustment, rate change, actuator-policy change or drag-law correction. Clearance is conditional on the supplied domain and evidence. Dead zone, leakage, filter/interconnection effects, sampled vehicle-state barrier invariance and Giri's 100 Hz nonlinear acceptance remain open under FS-032 and the existing related items. This parameter gate does not close those audit items.
 
 ### FS-026 — include both command-filter residuals
 

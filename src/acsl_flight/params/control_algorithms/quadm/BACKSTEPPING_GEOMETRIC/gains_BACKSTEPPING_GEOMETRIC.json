@@ -1,5 +1,6 @@
 {
   "TRANSLATIONAL": {
+    "_comment": "Each effective gain is scaling_coef*matrix. Baseline/reference PID gains must be positive diagonal; Q must be positive diagonal; Gamma matrices must be symmetric positive definite. The current whole-matrix Theta derivative projection requires Gamma_Theta=gamma*I. On each axis, with D=Q_pos/(2*Kp_ref), F=(Q_vel+2*D)/(2*Kd_ref), require P_a>0, 2*(D*Kp-F*Ki)>0 and 2*(F*Kd-D)>0. Also require Kd_ref*Kp_ref>Ki_ref for the integral reference. The checker reports each failed axis. Tuning remains with the controller owner.",
     "KP_refmod_translational": {
       "scaling_coef": 0.1,
       "matrix": [
@@ -91,6 +92,7 @@
     }
   },
   "FILTERS": {
+    "_comment": "Each filter uses the scaled A(2x2), B(2x1), C(1x2) matrices. A must be Hurwitz; do not normalize the existing C scaling implicitly. Derive both derivative and attitude-kinematic residual bounds over the intended signals and initial states; filter stability alone does not bound these residuals. Keep the fixed 100 Hz implementation in the subsequent tuning/acceptance work.",
     "A_filter_mu": {
       "scaling_coef": 1,
       "matrix": [
@@ -123,6 +125,7 @@
     }
   },
   "ROTATIONAL": {
+    "_comment": "Effective KP_rotational and KD_rotational must be positive diagonal. Over the entire inertia set require S(J)=KD_rotational+sym(J^-1*K)>0. The checker uses a conservative uniform lower bound; UNRESOLVED means this bound could not prove positivity and does not establish instability.",
     "KP_rotational": {
       "scaling_coef": 0.1,
       "matrix": [
@@ -141,6 +144,7 @@
     }
   },
   "ROBUSTIFICATION": {
+    "_comment": "Require 0<dead_zone_delta_translational<1, e0>0 and each sigma>=0. Each projection_x_max_* is an INNER SQUARED radius a^2, not a radius. Each projection_epsilon_* is a positive squared-radius shell width; b=sqrt(a^2+epsilon). Choose ideal coefficients inside the inner set and reserve a full-inertia cross-column margin; increasing epsilon can worsen that margin. The production projection initializer also checks the numerical shell/gain metric. Zero ideal Kx/Kr fits any nonnegative inner radius. Changing dead zone/leakage still requires the complete robust argument.",
     "dead_zone_delta_translational":          0.5,
     "dead_zone_e0_translational":             0.15,
     "sigma_x_translational":                  0.5,
@@ -156,6 +160,7 @@
     "projection_epsilon_Theta_rotational":    0.04
   },
   "BACKSTEPPING": {
+    "_comment": "Use positive diagonal K, positive diagonal KP/KD attitude gains, kappa>0 and symmetric positive-definite Gamma_adap. robust_mu>=0 is the projection activation threshold, not an uncertainty budget. use_constraint is boolean; s_max>0 and M_constraint>0 are required, and the stated constrained damping proof requires M_constraint=m_c*I. s_max defines H=s_max^2-s^T*M*s. Select the initial/operating domain and requested s_tol inside H>0. Passing the tolerance check does not establish invariance between 100 Hz samples.",
     "K": {
       "scaling_coef": 1,
       "matrix": [
@@ -189,6 +194,81 @@
         [0, 1, 0],
         [0, 0, 1]
       ]
+    }
+  },
+  "OFFLINE_VALIDATION": {
+    "_comment": "Required offline/startup sanity inputs. Fill every value; null/missing/failed/unresolved checks block controller construction. No enable/bypass flag or saved clearance file is used. Matrix shapes are 3x3 unless specified. Bounds refer to the same compiled mass/inertia, units, coordinate frame and operating domain. Passing is conditional on these declarations and is not a complete flight, sampled stability or barrier-invariance guarantee.",
+    "mass_interval_kg": {
+      "value": null,
+      "_comment": "Enter [m_min, m_max] in kg for all intended payloads: 0 < m_min <= m_max. Use measurements plus supported error bounds. The nominal m0 comes from quadm.hpp. Let eta=max(|1-m_min/m0|,|1-m_max/m0|); require 3*eta^2 + ||abs(D0)+E_D||_F^2 <= projection_x_max_Theta_translational for the current drag model. No arbitrary percentage is supplied."
+    },
+    "inertia_relative_error": {
+      "value": null,
+      "_comment": "Enter a symmetric nonnegative 3x3 matrix of fractions (not percentages). The uncertainty box is |J_ij-J0_ij| <= E_ij = |J0_ij|*relative_ij + absolute_ij. J0 is the compiled full inertia in quadm.hpp. Derive bounds from CAD, payload and identification errors; the complete box must be positive definite and satisfy trace(J)/2*I-J >= 0. Use absolute tolerances for nominally zero entries. Enter explicit zeros if this component is unused."
+    },
+    "inertia_absolute_error_kg_m2": {
+      "value": null,
+      "_comment": "Enter a symmetric nonnegative 3x3 matrix in kg*m^2. This adds to the relative error term, including nominally zero products of inertia. Use conservative physical or identification bounds, not a sample maximum. Every matrix in the resulting box is tested. If correlated errors cannot fit such a box, this representation needs a separate derivation; do not narrow a bound merely to pass."
+    },
+    "body_moment_row_norm_bounds_n_m_s": {
+      "value": null,
+      "_comment": "Enter three nonnegative bounds c_i >= ||C_i,:||_2 for the linear body moment C*omega, in N*m*s (radians dimensionless). For cyclic (i,j,k), rho_i^2=(E_jj+E_kk)^2+c_i^2+sum_l E_li^2 must fit the rotational inner squared radius. A stronger cross-column condition also accounts for full J^-1 and the outer projection shell. Use zero only if this modeled moment is demonstrably absent."
+    },
+    "drag_model": {
+      "value": "current_unrotated_total",
+      "_comment": "current_unrotated_total matches the implemented flight law: charge TOTAL drag to the translational parameter ball and D_bar*v_bar^2 to its force residual. D_bar=max_i sum_j(|D0_ij|+E_Dij). body_residual_candidate evaluates proposed residual-only coefficient bounds but ALWAYS blocks startup because rotated nominal/adaptive drag compensation is not implemented. This field cannot select a new control law."
+    },
+    "nominal_body_drag_kg_per_m": {
+      "value": null,
+      "_comment": "Enter a symmetric positive-semidefinite 3x3 body drag matrix D0 in kg/m for f_B=-0.5*D*||v_air,B||*v_air,B. For an isotropic model D0=rho_air*C_d*A*I; enter the aggregate coefficient, not dimensionless C_d. It is the center of the declared drag box, not an added nominal feedforward in the current controller. Derive from geometry/identification and the intended air-density range."
+    },
+    "body_drag_error_kg_per_m": {
+      "value": null,
+      "_comment": "Enter symmetric nonnegative 3x3 absolute entrywise bounds E_D in kg/m: |D-D0| <= E_D. The entire symmetric box must be positive semidefinite. For current_unrotated_total, the joint mass/drag budget uses ||abs(D0)+E_D||_F^2, not ||E_D||_F^2. If drag is absent, explicitly enter zero matrices for both D0 and E_D with supporting evidence."
+    },
+    "speed_bound_m_per_s": {
+      "value": null,
+      "_comment": "Enter v_bar >= sup ||v_inertial||_2 in m/s over the declared operating domain, including tracking error. The current regressor uses ground velocity. Account for wind separately. Combined with D_bar this bounds the current drag-frame residual by D_bar*v_bar^2 for arbitrary attitude."
+    },
+    "angular_rate_bound_rad_per_s": {
+      "value": null,
+      "_comment": "Enter omega_bar >= sup ||omega_body||_2 in rad/s over the declared operating domain. The omitted uncertain gyroscopic moment is bounded by ||Delta J_off||*omega_bar^2. Multiplication by a uniform bound on ||J^-1|| converts it to angular acceleration."
+    },
+    "wind_speed_bound_m_per_s": {
+      "value": null,
+      "_comment": "Enter w_bar >= sup ||wind_inertial||_2 in m/s. For the declared quadratic body model, the additional force bound is 0.5*D_bar*(2*v_bar+w_bar)*w_bar. Zero asserts a wind-free model and needs support in residual_bound_basis."
+    },
+    "rate_error_tolerance_rad_per_s": {
+      "value": null,
+      "_comment": "Enter s_tol > 0 for s=omega-alpha, not raw body rate. Require L_bar*E_off_bar*omega_bar^2 + a_other < sigma_lower*s_tol. With use_constraint=true and M=m_c*I, also require m_c*s_tol^2 < s_max^2. These are conditional rate-budget/domain checks, not a full cascade or sampled barrier-invariance proof."
+    },
+    "attitude_error_bound_rad": {
+      "value": null,
+      "_comment": "Enter 0 <= phi_bar < pi for the principal rotation-vector tracking error ||Log(R_d^T R)|| over the operating domain, including initial conditions. A small tracking error does not bound absolute attitude relative to a fixed inertial frame. The existing logarithm law is singular at a half-turn."
+    },
+    "force_norm_lower_bound_n": {
+      "value": null,
+      "_comment": "Enter a justified strictly positive lower bound on ||mu|| in N throughout the operating domain. Desired thrust direction divides by this norm. Derive from trajectory, parameter-set and error bounds; positivity of a chosen number alone does not verify the trajectory satisfies it."
+    },
+    "heading_cross_norm_lower_bound": {
+      "value": null,
+      "_comment": "Enter a justified lower bound in (0,1] on ||b3_desired cross heading_direction|| throughout the operating domain. The desired-attitude construction divides by this norm. Include initial conditions and trajectory/error bounds in the justification."
+    },
+    "other_angular_acceleration_residual_rad_per_s2": {
+      "value": null,
+      "_comment": "Enter a_other >= 0 bounding all additional residuals in the s-dot equation in rad/s^2, including the alpha-derivative filter mismatch and unmodeled moments after multiplication by J^-1. Exclude only the off-diagonal uncertain gyro term, which the checker adds separately. The attitude-kinematic filter residual and its interconnection still need the full stability argument."
+    },
+    "other_force_residual_bound_n": {
+      "value": null,
+      "_comment": "Enter f_other >= 0 in N covering thrust-direction tracking, omitted aerodynamic forces and all other force mismatch over the operating domain. Exclude the quadratic-drag wind and frame terms already added by the checker. State how adaptation, filters and tracking-error bounds enter this estimate."
+    },
+    "force_residual_budget_n": {
+      "value": null,
+      "_comment": "Enter an admissible force-residual budget justified by the outer-loop robust/cascade analysis for the chosen tracking specification. Require D_bar*v_bar^2 + 0.5*D_bar*(2*v_bar+w_bar)*w_bar + f_other <= budget for the current law. Do not increase this budget just to clear the test: the checker verifies the inequality, not the external admissibility argument."
+    },
+    "residual_bound_basis": {
+      "value": null,
+      "_comment": "Enter a nonempty description or document reference giving the operating domain, initial-state assumptions, derivations/evidence for all supplied uncertainty, residual and nonsingularity bounds, and the admissible force budget. A finite data maximum alone is not a uniform bound. This field records the supporting argument; the checker cannot establish its truth."
     }
   }
 }

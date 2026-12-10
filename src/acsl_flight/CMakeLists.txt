@@ -152,6 +152,7 @@ set(SOURCES
 
 # add executable
 add_executable(start ${SOURCES})
+add_executable(check_backstepping_parameters ../../utils/check_backstepping_parameters.cpp)
 
 # Link against Boost libraries and realsense2 libraries
 target_link_libraries(start ${Boost_LIBRARIES} realsense2::realsense2)
@@ -162,10 +163,16 @@ ament_target_dependencies(start rclcpp px4_msgs std_msgs lifecycle_msgs rclcpp_l
 # install targets
 install(TARGETS
   start
+  check_backstepping_parameters
   DESTINATION lib/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_backstepping_parameters ../../utils/test_backstepping_parameters.cpp)
+  add_test(NAME backstepping_parameter_validation
+    COMMAND test_backstepping_parameters
+      ${CMAKE_CURRENT_SOURCE_DIR}/params/control_algorithms/quadm/BACKSTEPPING_GEOMETRIC/gains_BACKSTEPPING_GEOMETRIC.json)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # uncomment the line when a copyright and license is not present in all source files

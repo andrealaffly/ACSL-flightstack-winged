@@ -49,6 +49,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 */
 
 #include "BACKSTEPPING_GEOMETRIC_TD.hpp"
+#include "BACKSTEPPING_GEOMETRIC_TD_validation.hpp"
 
 namespace _quadm_{
 namespace _backstepping_geometric_{
@@ -150,7 +151,16 @@ void backstepping_geometric::read_params(const std::string& jsonFile) {
 	// Create the file stream
 	std::ifstream file(jsonFile);
 	nlohmann::json j;
-	file >> j;
+  try {
+    if (!file.is_open()) throw std::invalid_argument("Cannot open parameter file: " + jsonFile);
+    j = nlohmann::json::parse(file);
+    const auto report = _backstepping_validation_::validate(j, MASS, inertia_matrix_q);
+    report.requireCleared();
+    FLIGHTSTACK_INFO(MsgSource::CONTROL, "Backstepping parameter sanity check cleared for declared bounds.");
+  } catch (const std::exception& error) {
+    FLIGHTSTACK_ERROR(MsgSource::CONTROL, "Backstepping initialization blocked: ", error.what());
+    throw;
+  }
 
   // Controller matrices ----------------------------------------------------------------------------------------------
   // Translational parameters
