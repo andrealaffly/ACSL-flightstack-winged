@@ -1,6 +1,42 @@
-# December 10 controller review: MRAC alternatives and QRBP Euler repair
+# December 10 controller review: QRBP non-Euler proposal and preceding repairs
 
-## Current increment: CS-07 / FS-032 QRBP review
+## Current increment: QRBP non-Euler proposal reusing FS-017 / YAW-06
+
+The user confirmed that the Euler cleanup through **dev `cf597e7`** was pushed. This new increment starts at that commit and changes **three audit documents only**. It develops the requested all-attitude alternative using the existing FS-017/YAW-06 quaternion reference, direct-MRAC kernel, complete-storage hysteresis, optional autonomous attitude transient and force/heading generator. The shared source and earlier [derivation.md](derivation.md) are reused unchanged.
+
+The [new proposal](Findings.md#cs-07--fs-017--fs-032-non-euler-qrbp-proposal-reusing-yaw-06) derives the QRBP eleven-function moment adapter: five full-inertia gyro functions plus the six empirical aerodynamic functions retained in the Euler review. It gives the matching equations, 11-by-3 estimate / 11-by-11 row-gain dimensions, complete flow/jump argument, coherent full-attitude command interface and minimal source diff for Giri. The current eight-function geometric adapter uses a different aerodynamic residual model; its three coefficient-weighted wing functions are not claimed to lie in the proposed six-function span.
+
+The representation and branch logic admit every actual and planned orientation, including vertical attitudes, large headings and exact half-turn errors. This is distinct from a guarantee of arbitrary force/attitude feasibility or complete vehicle stability. The existing generator handles zero-force and heading-alignment ambiguity using retained states. Full-attitude missions can supply a consistent quaternion/rate/acceleration triple to the same kernel; the flight-node trajectory adapter remains to be implemented.
+
+The raw law is the prior exact-matching baseline. The proposal separately derives a centered constant-leakage alternative with a global practical rotational bound conditional on a justified moment-residual bound. It explains, with a concrete counterexample, why the Euler weighted row projector cannot simply be imported into this kernel's inertia-weighted parameter metric. No leakage values, gain matrices or new projection radii are selected. The Euler WNG-003 and FS-028 fixes retain their original scope; FS-026 remains a note only.
+
+The unchanged shared helpers instantiated with eleven functions passed **458,427 host checks**, including 12,000 randomized identity cases, 450 actual/planned orientation pairs and 24 synthetic 100 Hz rigid-body runs. Maximum final physical attitude error in those runs was 0.000969760 rad. The driver and settings are recorded in the finding. No production adapter build, full-vehicle simulation, sampled stability certificate or flight validation is claimed.
+
+### Audit work list for the non-Euler proposal
+
+| Existing issue / topic | Disposition in this increment |
+|---|---|
+| CS-07 / FS-017, YAW-06 | Reuse the previously implemented quaternion framework and generator; no attitude-chart restriction or discarded half-turn case |
+| CS-07 / FS-032 | Derive the eleven-function QRBP moment model, direct matching and conditional raw/robust rotational guarantees |
+| CS-07 / FS-024 | Specify consistent candidate dimensions; leave all production gain files unchanged |
+| WNG-003 / FS-028 compatibility | Preserve Euler fixes; explain why their projection/containment contracts are not automatically the contracts of the new quaternion law |
+| Full-attitude mission interface | Specify coherent planned quaternion, desired-frame rate/acceleration and compatible thrust input; flight-node adapter remains implementation work |
+| Physical modeling and cascade | Retain explicit aerodynamic, wind, generator, actuator and outer-loop residual qualifications; no complete vehicle theorem asserted |
+| FS-026 | Existing question to Giri retained without filter or tuning changes |
+
+### Files to upload for this documentation increment
+
+This list is separate from the audit work list. No production file belongs to this upload increment.
+
+| File | Purpose |
+|---|---|
+| `docs/audit-review/2026-12-10/Findings.md` | Appended derivation, reuse map, candidate source diff, robustness extension and reproducible host checks |
+| `docs/audit-review/2026-12-10/README.md` | Current proposal, evidence, work list and separate upload list |
+| `docs/AUDIT-PATCH-NOTES.md` | Append-only proposal record; all preceding rows, statuses and notes preserved |
+
+The earlier derivation and all source/configuration files are unchanged from `cf597e7`. The handoff is a documentation-only fast-forward from that base; it does not apply the source diff embedded in the finding. The older ten-file Euler and 26-file FS-017 handoffs below are historical records, not additional upload instructions. No push or message to Giri was performed for this increment.
+
+## Previous increment: CS-07 / FS-032 QRBP Euler review
 
 This cumulative increment starts at **dev `1237648`**. It contains the QRBP `MRAC_OMEGA` regressor correction, WNG-005 airflow-table correction, FS-028 completed-step containment, WNG-003 weighted continuous projection and the newly authorized **FS-032 finite-angle Euler repair**. The latest repair changes the rotational feedback, adaptive error and acceleration regressor to account jointly for Euler angle, integral and body-rate errors. Two additional gyro functions allow exact matching of constant full-inertia uncertainty. It is a direct adaptive controller; no physical inertia estimate is inverted.
 

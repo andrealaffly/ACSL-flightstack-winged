@@ -3262,3 +3262,572 @@ for name,needle in [('regressor','oldbasis=fn(old,'),('containment',"out = Path(
  if len(sys.argv)>2:command.append(sys.argv[2])
  subprocess.run(command,check=True)
 ```
+
+## CS-07 / FS-017 / FS-032: non-Euler QRBP proposal reusing YAW-06
+
+**Severity:** High for the requested all-attitude capability; this is a design continuation of existing findings, not a newly discovered defect or a reopening of their register rows.
+
+**Baseline:** `dev cf597e7`, which Dr. L'Afflitto reported successfully pushed. Prepared December 10, 2026 (America/New_York); individual message times were not supplied.
+
+**Request:** After the Euler cleanup was pushed, Dr. L'Afflitto authorized proceeding with an alternative without restrictions on actual or planned attitude, and specified: “Try to use most of the work done in the chat ‘FS-017 YAW-06 Review’.”
+
+**Implemented:** Documentation and scratch host checks only. No production source, gain file, controller selector, filter, actuator interface or integration rate is changed by this increment. The proposed diffs below are for Giri's review. The existing Euler repairs remain the comparison baseline. FS-026 remains a note to Giri without action.
+
+**Recommendation for Giri:** Use the already integrated QRBP `MRAC_GEOMETRIC` entry and its common quaternion kernel as the implementation host. Reuse the reference model, direct adaptive law, complete-storage branch switch, optional attitude transient, generator and manifold update. Instantiate the existing kernel with eleven moment functions to carry forward the empirical moment space reviewed in CS-07. Keep the original raw adaptive law as the exact-matching baseline. A separately identified, centered constant-leakage extension below provides a conditional practical bound for persistent moment residuals; it is a proposal requiring its own settings, not an automatic import of the Euler robustification.
+
+### 1. What carries over from FS-017 / YAW-06
+
+The source of the reusable work is [derivation.md](derivation.md), especially Sections 2–6, 8 and 12, and `_hybrid_mrac_` in `src/acsl_flight/include/utils/flightstack_helpers/control_law_helpers.hpp`. Those equations and that source are left intact. This section specifies the QRBP adapter and distinguishes the additional robustness result from the earlier derivation.
+
+| Component | Reused work | QRBP treatment |
+|---|---|---|
+| Actual attitude and rate | Unit quaternion / rotation matrix and body rate | Feed measured `cim.Rji` and `cim.omega` directly; no Euler Jacobian |
+| Ordinary attitude model | `evaluate`, Section 3 | Same transported rate/acceleration model and reference branch |
+| Direct adaptive tracking | `evaluate`, Section 4 | Same torque and three independent matrix updates; instantiate `N=11` |
+| Half-turn handling | Complete-storage switch, Section 4 | Same rate-dependent switching function; no excluded attitude-error angle |
+| Two-layer option | Autonomous attitude transient, Section 6 | Same state, initialization and composition; no redesign |
+| Force/heading reference | `evaluateGenerator`, Section 12 | Same zero-force continuation, heading relaxation and antipodal transport |
+| Discretization | `advance` and `advanceGenerator`, Section 12.13 | Same held derivatives and unit-quaternion increments at 100 Hz |
+| Nominal moment | Existing QRBP aerodynamic dynamic inversion | Pass the same body-frame known moment to the kernel |
+| Uncertain moment functions | Generic `N`-row kernel; CS-07 candidate | Five full-inertia gyro functions plus six empirical aerodynamic functions |
+| Outer position architecture | Existing single-layer, two-layer or Theorem 10.2 choices | Preserve the selected choice and its stated assumptions; do not claim a new cascade theorem |
+
+The present QRBP geometric adapter uses eight moment functions: the same five gyro functions and three coefficient-weighted wing functions. The proposed eleven-function adapter **changes the aerodynamic residual model**. Its six functions are the ones retained in the audited Euler controller; they are not asserted to contain the three existing coefficient-weighted functions as a subspace. The nominal aerodynamic moment still cancels explicitly. Mismatch outside the selected residual span is retained as $d_R$ below.
+
+The geometry entry also retains its own position regressors. In particular, its two-function wind-frame position model is not automatically replaced by the nine-entry force basis repaired in `MRAC_OMEGA`. This proposal concerns the shared attitude/reference interface; transferring the corrected Euler outer controller into that host would be a separate, explicit adapter change and review. No outer-loop equivalence is assumed.
+
+### 2. Attitude-domain requirement and command interface
+
+Let $R\in SO(3)$ map body coordinates into inertial coordinates, and let $\omega$ be the body angular velocity. Use
+
+$$
+\dot R=R[\omega]_\times,\qquad
+q\in S^3,\quad R(q)=R(-q).
+$$
+
+The controller never inverts an Euler rate map, divides by an attitude-dependent cosine, or restricts roll, pitch, heading or attitude error to a chart. Vertical attitudes, inverted attitudes, exact half-turn errors and repeated rotations are in its domain. The quaternion norm constraint describes the representation; it is not a vehicle-attitude constraint.
+
+Use two clearly defined sources for the desired triple $(R_d,\omega_d,\alpha_d)$:
+
+1. **Position/heading mission:** reuse the already integrated dynamic force/heading generator. Its scalar heading request is a direction objective, not an Euler parametrization of actual or generated attitude.
+2. **Full-attitude mission:** accept a planned unit quaternion and angular derivatives expressed in its desired body frame, satisfying $\dot q_d=\tfrac12q_d\otimes(0,\omega_d)$ and $\dot\omega_d=\alpha_d$. Pass their rotation matrix and derivatives directly to the same attitude-model input. A quaternion trajectory interface in the flight node remains implementation work; the existing kernel already accepts this triple and the host checks exercise it. Do not obtain this triple by differentiating wrapped Euler angles.
+
+Choose the command source before control starts. A full-attitude mission must also supply a compatible thrust/force plan; the attitude kernel cannot make independently arbitrary force and attitude commands realizable by an underactuated vehicle. This is a physical compatibility condition, not an attitude-domain exclusion. The theory requires bounded, kinematically consistent reference rates/accelerations and regular inputs. It does not require the reference orientations to avoid any part of $SO(3)$.
+
+Quaternion sign is a retained lift, separate from the controller's discrete branch state. Under $q_e\mapsto-q_e$, also transform $h\mapsto-h$; torque and physical trajectories are invariant. Do not enforce a positive scalar part at every sample. The existing `continuousLift` and hysteretic branch states supply this bookkeeping.
+
+### 3. QRBP reduced moment regressor and exact matching
+
+Write the rotational plant as
+
+$$
+J\dot\omega=\tau+\tau_0+W_*^\top\phi_R+d_R,
+\qquad J=J^\top\succ0,\qquad B=J^{-1}.
+$$
+
+$J$ and $W_*$ are unknown constants. The supplied $\tau_0$ is the nominal body-frame aerodynamic moment already evaluated by QRBP; the controller subtracts it once. The total gyroscopic term is included in $W_*^\top\phi_R$, not subtracted separately again. Put $\omega=(p,q,r)^\top$ and use
+
+$$
+\phi_g=\begin{bmatrix}p^2-r^2\\q^2-r^2\\pq\\pr\\qr\end{bmatrix},\quad
+\phi_a=V_a^2\begin{bmatrix}1\\\cos\alpha\\\sin\beta\\\cos\beta\\\sin\alpha\sin\beta\\\sin\alpha\cos\beta\end{bmatrix},\quad
+\phi_R=\begin{bmatrix}\phi_g\\\phi_a\end{bmatrix}\in\mathbb R^{11}.
+$$
+
+$\alpha,\beta$ describe airflow, not attitude coordinates. Ideally $V_a$ is air-relative speed. If the available calculation uses ground-relative velocity, the resulting wind/model mismatch belongs in $d_R$. At zero airspeed the entire aerodynamic basis vanishes; the implementation must use the existing well-defined airflow handling, not introduce division by speed to form this basis. The WNG-005 endpoint correction remains applicable.
+
+For
+
+$$
+J=\begin{bmatrix}a&d&e\\d&b&f\\e&f&c\end{bmatrix},\qquad
+W_g(J)=\begin{bmatrix}
+0&e&-d\\-f&0&d\\-e&f&a-b\\d&c-a&-f\\b-c&-d&e
+\end{bmatrix},
+$$
+
+the exact identity is $W_g(J)^\top\phi_g=-\omega\times J\omega$. Thus
+
+$$
+W_*=\begin{bmatrix}W_g(J)\\W_a^*\end{bmatrix},\qquad
+\tau_a-\tau_0=W_a^{*\top}\phi_a+d_R.
+$$
+
+The gyro span is exact for any constant symmetric inertia, including off-diagonal entries. The six aerodynamic functions retain lateral dependence, relevant to the small vertical surfaces. Their physical adequacy, coefficient constancy and residual bound require QRBP data; this algebra does not establish them. The eleven scalar functions are independent over their full variable domain, but that does not imply persistent excitation along a particular flight.
+
+No baseline torque is appended to this regressor. Its five gyro entries already include the full $J$ gyro term. Initialization with $W_g(J_0)$ supplies nominal gyro compensation through the same adaptive torque channel.
+
+### 4. Reference model and optional second layer: unchanged
+
+The ordinary model uses $Q_m=R_d^\top R_m$, a retained quaternion $(\eta_m,\epsilon_m)$, $\nu_m=Q_m^\top\omega_d$ and $e_m=\omega_m-\nu_m$:
+
+$$
+\dot R_m=R_m[\omega_m]_\times,\qquad
+a_m=\dot\omega_m=Q_m^\top\alpha_d-\omega_m\times\nu_m-D_m e_m-k_m h_m\epsilon_m.
+$$
+
+$D_m$ is positive diagonal; its entries need not be equal. With $k_m>0$, $0<\delta_m<1$, switch $h_m^+=\operatorname{sign}(\eta_m)$ when $h_m\eta_m\le-\delta_m$. Physical states do not jump. The reused storage
+
+$$
+V_m=2k_m(1-h_m\eta_m)+\tfrac12\|e_m\|^2
+$$
+
+satisfies $\dot V_m=-e_m^\top D_m e_m$ and $\Delta V_m\le-4k_m\delta_m$ at a branch jump. Its autonomous error dynamics converge physically to the desired attitude/rate from every initial orientation.
+
+For the single-layer option, use $(R_c,\omega_c,a_c)=(R_m,\omega_m,a_m)$ and initialize $(R_m,\omega_m)=(R,\omega)$ as in FS-017.
+
+For the existing two-layer option, retain the autonomous relative attitude $Q_t$ with quaternion $(\eta_t,\epsilon_t)$, relative rate $e_t$, and $s_t=e_t+\lambda h_t\epsilon_t$:
+
+$$
+\dot Q_t=Q_t[e_t]_\times,\qquad
+\dot e_t=-D_s s_t-kh_t\epsilon_t-
+\frac{\lambda h_t}{2}(\eta_t I+[\epsilon_t]_\times)e_t.
+$$
+
+Use the same complete-storage branch rule as Section 5 below, with transient variables. Compose
+
+$$
+R_c=R_mQ_t,\qquad
+\omega_c=Q_t^\top\omega_m+e_t,\qquad
+a_c=Q_t^\top a_m-e_t\times(Q_t^\top\omega_m)+\dot e_t.
+$$
+
+Initialize $(R_m,\omega_m)=(R_d,\omega_d)$, $Q_t=R_m^\top R$ and $e_t=\omega-Q_t^\top\omega_m$. Thereafter the transient evolves autonomously; measured error must not overwrite it. Section 6 of the earlier derivation provides its flow, jump and exponential-storage proof. This option introduces no additional QRBP-specific equations.
+
+### 5. Reused direct adaptive controller, dimensions and branch rule
+
+For either target, let $Q=R_c^\top R$ have retained quaternion $(\eta,\epsilon)$, and define
+
+$$
+\nu=Q^\top\omega_c,\qquad e_\omega=\omega-\nu,\qquad
+\dot\epsilon=\tfrac12(\eta I+[\epsilon]_\times)e_\omega,
+$$
+
+$$
+s=e_\omega+\lambda h\epsilon,\qquad
+r_c=Q^\top a_c-\omega\times\nu-\lambda h\dot\epsilon-kh\epsilon.
+$$
+
+The already implemented torque and raw direct adaptive laws become
+
+$$
+\tau=\widehat K_s^\top s+\widehat K_r^\top r_c-\widehat\Theta^\top\phi_R-\tau_0,
+$$
+
+$$
+\dot{\widehat K}_s=-\Gamma_s ss^\top,\qquad
+\dot{\widehat K}_r=-\Gamma_r r_cs^\top,\qquad
+\dot{\widehat\Theta}=\Gamma_\Theta\phi_Rs^\top.
+$$
+
+The matching equations are
+
+$$
+BK_s^{*\top}=-D_s,\qquad BK_r^{*\top}=I,\qquad
+B(\Theta^*-W_*)^\top=0,
+$$
+
+hence
+
+$$
+K_s^*=-D_sJ,\qquad K_r^*=J,\qquad\Theta^*=W_*.
+$$
+
+The order $-D_sJ$ matters: its transpose is $-JD_s$. No commutation of $J$ and $D_s$ is assumed. The estimates are independent controller matrices; $\widehat K_r$ is neither constrained to a physical inertia nor inverted online.
+
+| Quantity | Dimension | Role |
+|---|---:|---|
+| $s,r_c,\tau$ | $3\times1$ | Composite error, acceleration regressor, moment |
+| $\phi_R$ | $11\times1$ | Five gyro and six aerodynamic functions |
+| $\widehat K_s,\widehat K_r$ | $3\times3$ each | Independent direct gains |
+| $\widehat\Theta$ | $11\times3$ | Moment-function gains |
+| $\Gamma_s,\Gamma_r$ | $3\times3$ SPD each | Row adaptation metrics |
+| $\Gamma_\Theta$ | $11\times11$ SPD | Row adaptation metric |
+| $D_s,D_m$ | $3\times3$ positive diagonal | Independent axis damping |
+| $k,k_m,\lambda$ | Positive scalars | Attitude feedback and composite-error weights |
+
+Initialize $K_{s0}=-D_sJ_0$, $K_{r0}=J_0$, $\Theta_0=[W_g(J_0)^\top\;0_{3\times6}]^\top$. This is the existing kernel initialization with a larger zero aerodynamic tail. The rotational adaptive state has $9+9+33=51$ real entries, nine more than the present eight-function instance. It has no relationship to the Euler controller's 14-row augmented Theta buffer.
+
+For $\widetilde X=\widehat X-X^*$ define
+
+$$
+\mathcal W_X=\operatorname{tr}(B\widetilde X^\top\Gamma_X^{-1}\widetilde X),\qquad
+V=2k(1-h\eta)+\tfrac12\|s\|^2+\tfrac12\sum_X\mathcal W_X.
+$$
+
+Each parameter term is a positive quadratic form. Substitution gives
+
+$$
+\dot s=-D_s s-kh\epsilon+
+B(\widetilde K_s^\top s+\widetilde K_r^\top r_c-\widetilde\Theta^\top\phi_R+d_R),
+$$
+
+and the updates cancel all three parameter cross terms:
+
+$$
+\dot V=-s^\top D_s s-k\lambda\|\epsilon\|^2+s^\top B d_R.
+$$
+
+Retain the **complete-storage** switch
+
+$$
+g=\eta-\frac{\lambda}{2k}e_\omega^\top\epsilon,\qquad
+C=\{hg\ge-\delta\},\quad D=\{hg\le-\delta\},\quad
+h^+=\operatorname{sign}(g),\quad0<\delta<1.
+$$
+
+Use jump priority at the shared boundary, as in the implementation. No physical state or adaptive matrix jumps, but $s$ changes with $h$. Direct expansion gives
+
+$$
+\Delta V=4khg\le-4k\delta.
+$$
+
+Switching on $\eta$ alone would omit the kinetic/composite-error change and would not preserve this argument. The retained switch handles the exact half-turn case without excluding it; at $\eta=0$, $\|\epsilon\|=1$, the restoring error has not vanished. Reference/transient initialization also retains that physical error. The nominal half-turn fixtures explicitly check a nonzero initial restoring torque.
+
+For $d_R=0$, bounded reference derivatives and the regularity assumptions in the earlier derivation, this gives bounded adaptive matrices and physical attitude/rate convergence from all initial orientations. It does not imply parameter identification or a user-prescribed adaptive convergence rate. The prior finite-energy residual qualifications also remain available. Bounded persistent $d_R$ alone does not give a parameter-drift guarantee for this raw update.
+
+### 6. Optional robust extension: centered constant leakage
+
+This subsection is additional to FS-017. It is separated so that Giri can compare the unchanged raw law with a robust alternative. It does not select flight values or modify the current gains.
+
+**Why the Euler projection is not copied:** The parameter storage here has the unknown right-hand metric $B$, whereas the repaired Euler controller uses its inertia-weighted tracking energy and a different parameter metric. The weighted row projector established for that Euler proof does not generally satisfy
+
+$$
+\operatorname{tr}\{B(\widehat X-X^*)^\top\Gamma_X^{-1}
+[\operatorname{Proj}_{\Gamma_X}(\widehat X,Y)-Y]\}\le0.
+$$
+
+The host counterexample uses $\Gamma=I_{11}$, $B=\operatorname{diag}(1000,100,100)$, an estimate with sixth row $(0.12,0.12,0)$ and other rows zero, and $Y=\widehat X$. The ideal first five rows are $W_g(B^{-1})$; its sixth row is the vector $\widehat X_{6,:}B$ normalized to length $0.149$. Its full Frobenius norm is $0.149543<0.15$, inside the declared inner ball. With squared inner radius $0.0225$ and shell width parameter $0.04$, the purported contraction contribution is **+0.335345**. Thus ideal-set membership and a correct row metric alone are insufficient here. This is a compatibility observation for a new controller, not a defect in the Euler fix.
+
+A small extension that preserves the torque, reference models and jump rule is
+
+$$
+\dot{\widehat X}=Y_X-\sigma_X(\widehat X-X_0),
+\qquad X\in\{K_s,K_r,\Theta\},\qquad\sigma_X>0,
+$$
+
+where $Y_X$ is the corresponding raw update and $X_0$ is the fixed nominal initialization above. Each $\sigma_X$ is a scalar with units of inverse time. The leakage is **outside** $\Gamma_X$; multiplying it by a full row gain would change the following proof. No norm-of-error multiplier, dead zone or projection is implicitly retained.
+
+Let
+
+$$
+\mathcal W_{0X}=\operatorname{tr}\{B(X_0-X^*)^\top\Gamma_X^{-1}(X_0-X^*)\}.
+$$
+
+The same positive inner product and Young's inequality give
+
+$$
+-\sigma_X\operatorname{tr}\{B\widetilde X^\top\Gamma_X^{-1}(\widehat X-X_0)\}
+\le-\frac{\sigma_X}{2}\mathcal W_X+\frac{\sigma_X}{2}\mathcal W_{0X}.
+$$
+
+Assume a justified uniform moment-residual bound $\|d_R\|\le\bar d$ and an inverse-inertia bound $\|B\|\le\bar b$. These bounds are needed to certify the conclusion, not to invert an estimated inertia in the controller. With $d_s=\lambda_{\min}(D_s)>0$,
+
+$$
+s^\top B d_R\le\frac{d_s}{2}\|s\|^2+
+\frac{\bar b^2\bar d^2}{2d_s},
+$$
+
+so
+
+$$
+\dot V\le-\frac{d_s}{2}\|s\|^2-k\lambda\|\epsilon\|^2
+-\frac12\sum_X\sigma_X\mathcal W_X+C_0,
+\quad
+C_0=\frac{\bar b^2\bar d^2}{2d_s}+\frac12\sum_X\sigma_X\mathcal W_{0X}.
+$$
+
+Reuse the full-flow-set bound proved for the identical transient storage in Section 6 of the earlier derivation:
+
+$$
+2k(1-h\eta)+\tfrac12\|s\|^2
+\le C_\epsilon\|\epsilon\|^2+C_s\|s\|^2,\qquad
+C_\epsilon=\frac{\max\{4k,6\lambda^2\}}{1-\delta},\quad
+C_s=\frac12+\frac2{1-\delta}.
+$$
+
+This holds on the complete flow set, not just a small-attitude neighborhood. Therefore
+
+$$
+\dot V\le-cV+C_0,\qquad
+c=\min\left\{\frac{d_s}{2C_s},\frac{k\lambda}{C_\epsilon},
+\sigma_s,\sigma_r,\sigma_\Theta\right\}>0.
+$$
+
+The parameter estimates still do not jump and the original jump decrease is unchanged. For the corrective tracking storage, including an immediate nonincreasing jump if the initial logic state is outside the flow set,
+
+$$
+V(t,j)\le e^{-ct}V(0,0)+\frac{C_0}{c}(1-e^{-ct}).
+$$
+
+The tracking branch jump count on a finite interval obeys $N(t)\le[V(0,0)+C_0t]/(4k\delta)$. Bounded reference rates and regressors bounded on bounded states then give bounded rotational states/parameters and exclude finite-time accumulation of these tracking jumps. The reference and autonomous transient keep their earlier separate bounds. This is a conditional global practical result for the rotational subsystem, without an attitude-domain restriction.
+
+For a numerical certificate, bound $\mathcal W_{0X}$ over the declared inertia/coefficient uncertainty set as well; nominal centers are not the unknown ideals. Nonzero leakage can bias exact-model tracking when those centers differ from the ideals. It is not appropriate to promise zero asymptotic error for this option or to copy the Euler e-modification numbers into its $\sigma_X$. The bound is not a prescribed hard parameter radius, and is not the completed-step containment guarantee from FS-028. A fixed-step realization still needs sampled analysis and testing.
+
+### 7. Reuse the existing nonsingular attitude generator
+
+Section 12 already supplies the necessary construction. Its output is a product of the force frame and a rotation about that frame's third axis, $R_g=HZ$. With $\omega_F,\alpha_F$ expressed in $H$ and scalar heading rate $\nu_h$,
+
+$$
+\omega_g=Z^\top\omega_F+\nu_h e_3,\qquad
+\alpha_g=Z^\top\alpha_F-\nu_h e_3\times(Z^\top\omega_F)+\dot\nu_h e_3.
+$$
+
+These satisfy $\dot R_g=R_g[\omega_g]_\times$ and $\dot\omega_g=\alpha_g$ along continuous flows. The implementation supplies all three signals together. An independent attenuating acceleration filter would break that exact triple; the new path should use the existing generator outputs directly. This does not alter the old Euler FS-026 filters.
+
+At zero requested force, set $T=\|\mu\|=0$ and continue the generator attitude/rate states with their existing damping. At heading/thrust alignment, relax the underdetermined heading correction using the retained state. At antipodal force-direction transport, use the already implemented retained bridge chart. These rules resolve undefined command geometry without excluding an actual or desired vehicle orientation. Their force/projection thresholds and branch hysteresis are not vehicle attitude bounds. The initial fallback mission quaternion can be any unit quaternion; it is not reset to measured attitude to remove an initial error.
+
+The actual force delivered to the position loop is still coupled to attitude. In position/heading mode,
+
+$$
+\Delta_g=-TR_ge_3-\mu,\qquad
+\Delta_{\rm att}=-T(R-R_g)e_3,\qquad
+\Delta_F=\Delta_g+\Delta_{\rm att}=-TRe_3-\mu.
+$$
+
+For every actual and generated orientation, $\|\Delta_F\|\le2T$ because $T=\|\mu\|$. This global pointwise bound replaces any need to restrict attitude error for a geometric force bound; it is not a uniform disturbance certificate unless $T$ itself has a justified bound. Additional force-model and actuator errors must also be included. In full-attitude mode the analogous bound is $T+\|\mu\|$ unless its thrust plan also sets $T=\|\mu\|$.
+
+Do not assume that the outer loop is stable, hence its force command bounded, in a proof intended to establish that same outer-loop stability. The prior cascade qualifications in Sections 8 and 12 remain. In particular, a persistent generator force residual need not have finite energy, and the old outer-loop Theorem 10.2 guarantee needs its declared residual bound to include attitude/generator and actuator effects. This proposal does not certify the complete underactuated vehicle or impose a new thrust clamp.
+
+### 8. Minimal implementation proposal for Giri
+
+The following diff shows the complete basis/dimension change in the existing QRBP geometric adapter. It is **documentation only** and is not a complete flight release: the selected rotational gain block needs an explicitly supplied $11\times11$ `Gamma_Theta`, and the full-attitude mission input and optional leakage each require their own integration step. The common raw kernel itself needs no modification.
+
+```diff
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_members.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_members.hpp
+@@ -82,3 +82,3 @@
+-    _hybrid_mrac_::Parameters<8> rotation; // Direct attitude MRAC gains and startup architecture choice.
++    _hybrid_mrac_::Parameters<11> rotation; // Direct attitude MRAC gains and startup architecture choice.
+   _hybrid_mrac_::TranslationParameters<2> translation; // Two-layer position reference/transient and adaptation gains.
+   _hybrid_mrac_::VSTranslationParameters<2> vs_translation; // Clamping gains, uncertainty bounds and weighted projection sets.
+@@ -99,3 +99,3 @@
+-  _hybrid_mrac_::State<8> rotation; // Attitude reference/transient states and direct adaptive gains.
++  _hybrid_mrac_::State<11> rotation; // Attitude reference/transient states and direct adaptive gains.
+   _hybrid_mrac_::TranslationState<2> translation; // Two-layer position states and direct adaptive gains.
+   _hybrid_mrac_::VSTranslationState<2> vs_translation; // Position reference and stacked direct gains for clamping MRAC.
+@@ -153,6 +153,6 @@
+   Quaterniond q;                                          // Quaternion
+   Matrix<double, 3, 1> omega;                             // Angular velocity
+-  _hybrid_mrac_::Output<8> rotation; // Current torque, attitude errors and held adaptive derivatives.
++  _hybrid_mrac_::Output<11> rotation; // Current torque, attitude errors and held adaptive derivatives.
+   _hybrid_mrac_::TranslationOutput<2> translation; // Two-layer force, errors and held adaptive derivatives.
+   _hybrid_mrac_::VSTranslationOutput<2> vs_translation; // Clamped force, error and projected adaptive derivatives.
+   Matrix<double, 3, 1> tau_rot_baseline;
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC.cpp
+@@ -98,7 +98,7 @@
+   // Select the position and attitude reference architecture during construction.
+   try {
+     cip.generator = _hybrid_mrac_::readGeneratorParameters(j.at("ATTITUDE_GENERATOR"));
+-    cip.rotation = _hybrid_mrac_::readControllerParameters<8>(j, inertia_matrix_q, false);
++    cip.rotation = _hybrid_mrac_::readControllerParameters<11>(j, inertia_matrix_q, false);
+     if (cip.rotation.two_layer) {
+       cip.translation = _hybrid_mrac_::readTranslationParameters<2>(j.at("TWO_LAYER_TRANSLATIONAL"), MASS);
+     } else if (cip.rotation.variable_structure_outer) {
+@@ -497,18 +497,15 @@
+ // Compute the rotational control
+ void mrac_geometric::compute_rotational_control()
+ {
+-  Matrix<double, 8, 1> phi;
++  Matrix<double, 11, 1> phi;
+   // Independent body-rate products occupy the first five regressor entries.
+   phi.head<5>() = _hybrid_mrac_::gyroscopicRegressor(cim.omega);
+   const double v_norm_sq = cim.aero_states.v_norm_sq;
+   const double sa = std::sin(cim.aero_states.alpha), ca = std::cos(cim.aero_states.alpha);
+   const double sb = std::sin(cim.aero_states.beta), cb = std::cos(cim.aero_states.beta);
+-  const double cl_w = cim.aero_coeff.Cl_up + cim.aero_coeff.Cl_lw;
+-  const double cd_w = cim.aero_coeff.Cd_up + cim.aero_coeff.Cd_lw;
+-  const double cm_w = cim.aero_coeff.Cm_up + cim.aero_coeff.Cm_lw;
+-  // The final three entries capture the platform aerodynamic moment functions.
+-  phi.tail<3>() << v_norm_sq*cm_w, v_norm_sq*sb*cd_w,
+-                   v_norm_sq*(ca*cl_w+cb*sa*cd_w);
++  // Airflow functions retain longitudinal and lateral moment dependence.
++  phi.tail<6>() << v_norm_sq, v_norm_sq*ca, v_norm_sq*sb, v_norm_sq*cb,
++                   v_norm_sq*sa*sb, v_norm_sq*sa*cb;
+   cim.rotation = _hybrid_mrac_::evaluate(cip.rotation, csm.rotation, cim.Rji, cim.omega,
+                                         cim.R_d, cim.omega_d, cim.alpha_d, phi, cim.aero_dyn.inner_loop_dynamic_inv);
+   cim.tau_rot_baseline = cim.rotation.nominal_torque;
+```
+
+`HYBRID_ROTATIONAL` and `HYBRID_ROTATIONAL_2L` currently contain null tuning placeholders. Continue the existing startup contract: the selected block must be filled and dimension-checked before the control timer starts. No numerical flight gains are selected here. Existing Euler gains are not numerically or dimensionally interchangeable with these blocks. The shape-driven logger already iterates over `rotation.phi` and `rotation.Theta`; the new instance adds three regressor fields and nine adaptive-matrix fields. Verify matching header/data lengths when compiling the actual adapter.
+
+For a separately selected leakage version, a local derivative adjustment immediately after `evaluate` implements Section 6; its three positive scalars would be read and checked during construction. The following illustrative code is kept out of the shared default so it cannot silently change QUADM or X8:
+
+```cpp
+// Center each direct gain at its fixed nominal initialization.
+cim.rotation.K_s_dot -= sigma_s * (csm.rotation.K_s + cip.rotation.D_s * cip.rotation.J_0);
+cim.rotation.K_r_dot -= sigma_r * (csm.rotation.K_r - cip.rotation.J_0);
+Matrix<double, 11, 3> theta_center = Matrix<double, 11, 3>::Zero();
+theta_center.topRows<5>() = _hybrid_mrac_::gyroscopicCoefficients(cip.rotation.J_0);
+cim.rotation.Theta_dot -= sigma_theta * (csm.rotation.Theta - theta_center);
+```
+
+Here `sigma_s`, `sigma_r` and `sigma_theta` denote proposed configuration values, not existing fields. Cache `theta_center` during initialization in an implementation. The raw mode omits these three adjustments. No runtime inertia estimate, inverse, allocation, filter, saturation or abort is required. Increasing the basis adds fixed-size arithmetic and nine adaptive states; optional leakage adds scalar-matrix updates. Target execution cost remains to be measured at the unchanged 100 Hz rate.
+
+Implement the full-attitude command source in the existing trajectory/controller interface after its data source is selected: write `cim.R_d`, `cim.R_d_dot=R_d[omega_d]_x`, `cim.omega_d`, `cim.omega_d_in_K` and `cim.alpha_d` from the same planned triple, and set `cim.u(0)` from its compatible thrust plan. The attitude kernel requires no change. The existing position/heading `compute_u1_R_d` remains the other source. Do not blend sources or start differentiating wrapped angles as an interim solution.
+
+### 9. Evidence, scope and next acceptance steps
+
+The suite passed **458,427 checks**. The principal results are:
+
+| Check | Evidence |
+|---|---|
+| Reused raw MRAC / reference / transient identities | 6,000 randomized eleven-function cases with full, noncommuting SPD inertia and row gains; branch-energy identities and quaternion sign covariance |
+| New residual/leakage identities | 6,000 additional randomized cases; largest normalized equality residual $9.87\times10^{-16}$; no practical-bound violation |
+| Projection compatibility | Positive right-metric contribution $0.335345$ despite ideal inner-ball membership; no claim that the Euler projection proof transfers |
+| Actual/planned attitude coverage | 450 orientation pairs across all three axes at $0,\pm90^\circ,\pm180^\circ$, in single- and two-layer modes |
+| Rigid-body tracking at 100 Hz | 24 runs of 40 s: exact half-turn starts about each axis, static or repeatedly rotating commands, raw or proposed leakage law, single or two layers |
+| Tracking results | Largest final physical attitude error $0.000969760$ rad (approximately $0.0556^\circ$); peak $\|\widehat\Theta\|_F=0.0140568$ in those synthetic runs |
+| Generator exceptional geometry | 18 zero-force, heading-alignment and antipodal cases through the unchanged generator |
+| Reused branch checks | 2,750 tracking, 1,375 transient and 2,330 ordinary-reference jumps in the randomized raw-law suite |
+
+The rotating commands use a constant desired-body pitch-axis rate of $0.3$ rad/s over 40 s, with a nontrivial initial orientation. They execute 12 radians of relative rotation without an Euler chart. The separate 450-pair checks include exact actual and planned vertical attitudes. The motion fixtures include a 10% inertia scaling, an off-diagonal perturbation, all six aerodynamic functions and, in the leakage cases, a small persistent moment disturbance. They do not exercise the full force/attitude vehicle cascade.
+
+These checks use the unchanged production `_hybrid_mrac_` helpers instantiated with `N=11`, plus the proposed leakage adjustment inside the host harness. They do not compile or execute a changed ROS flight-node adapter. Synthetic gains, inertia perturbations, aerodynamic coefficients and disturbances belong only to the documented fixture; they are not tuning recommendations. The tests use GCC C++17 with warnings as errors, undefined-behavior sanitization and Eigen allocation guards around kernel evaluation/advance.
+
+The next implementation increment should first integrate the QRBP basis/dimensions and coherent command triple, then run the actual adapter/logger checks and `colcon build --packages-select acsl_flight`. Evaluate the raw and, if chosen, leakage versions separately. Before a vehicle acceptance claim, establish aerodynamic residual bounds from the QRBP model/data, preserve frame consistency, assess the full outer/inner cascade and force/actuator residuals, measure timing, and test in SIL/HIL. No new attitude exclusion should be introduced to make those tests pass.
+
+**Confidence:** The matching identities, metric compatibility counterexample and continuous-time leakage bound are derived and checked numerically. All-attitude representation and switching reuse are confirmed in the existing source. Physical model adequacy, flight tuning, sampled stability and full-vehicle performance are not established here. Giri's register statuses remain unchanged.
+
+### 10. Primary references and provenance
+
+The project-specific laws, switching storage, two-layer model and generator are reused from the repository's FS-017/YAW-06 [derivation.md](derivation.md), not reattributed to a new design. Hybrid quaternion control is consistent with the established distinction between global hybrid attitude control and the obstruction to smooth global stabilization on $SO(3)$:
+
+- C. G. Mayhew, R. G. Sanfelice and A. R. Teel, “Quaternion-Based Hybrid Control for Robust Global Attitude Tracking,” *IEEE Transactions on Automatic Control*, 56, 2011, [doi:10.1109/TAC.2011.2108490](https://doi.org/10.1109/TAC.2011.2108490); [author manuscript](https://hybrid.soe.ucsc.edu/sites/default/files/preprints/50.pdf).
+- S. P. Bhat and D. S. Bernstein, “A topological obstruction to continuous global stabilization of rotational motion and the unwinding phenomenon,” *Systems & Control Letters*, 39, 2000, [doi:10.1016/S0167-6911(99)00090-0](https://doi.org/10.1016/S0167-6911(99)00090-0); [author manuscript](https://public.websites.umich.edu/dsbaero/library/BhatTopObstrSCL2000.pdf).
+
+Those papers support the representation/switching context; they are not cited as proofs of this project's direct-MRAC matching, QRBP aerodynamic model or additional leakage bound.
+
+### 11. Reproduce this increment's host checks
+
+Save the following block as `check_qrbp_non_euler.py` outside the checkout and run `python check_qrbp_non_euler.py /absolute/path/to/checkout`. An optional second argument supplies an existing dependency directory containing `eigen` and `json/single_include`. The driver extracts the original `host-check: kernel.cpp` fixture already recorded earlier in this Findings document, reuses its helpers, and compiles the additional eleven-function checks. It writes only beside the driver and does not edit source or gains. No repository test file, dependency or framework is added.
+
+```python
+from pathlib import Path
+import re,sys,subprocess
+root=Path(sys.argv[1]).resolve();work=Path(__file__).resolve().parent
+text=(root/'docs/audit-review/2026-12-10/Findings.md').read_text()
+match=re.search(r'<!-- host-check: kernel.cpp -->\n```cpp\n(.*?)\n```',text,re.S);assert match
+kernel=match.group(1);kernel=kernel[:kernel.index('int main()')]
+extra=r'''
+using Vec11=Matrix<double,11,1>;using Mat11=Matrix<double,11,3>;
+Vec11 qrbpBasis(const Vector3d&w,double v2,double a,double b){
+ Vec11 phi;phi.head<5>()=gyroscopicRegressor(w);
+ phi.tail<6>()<<v2,v2*std::cos(a),v2*std::sin(b),v2*std::cos(b),v2*std::sin(a)*std::sin(b),v2*std::sin(a)*std::cos(b);return phi;
+}
+template<class X,class G>double parameterMetric(const X&x,const G&gamma,const Matrix3d&B){return (B*x.transpose()*gamma.ldlt().solve(x)).trace();}
+template<class X,class G>double parameterDerivative(const X&x,const G&gamma,const Matrix3d&B,const X&dot){return (B*x.transpose()*gamma.ldlt().solve(dot)).trace();}
+void qrbpRobustIdentities(){
+ double worst=0,worstBound=0;
+ for(bool two:{false,true})for(int i=0;i<3000;++i){
+  const Matrix3d J=spd(),B=J.inverse();auto p=fixture<11>(spd(),two);p.Gamma_s=spd();p.Gamma_r=spd();
+  Matrix<double,11,11>A=Matrix<double,11,11>::Random();p.Gamma_Theta=A*A.transpose()+Matrix<double,11,11>::Identity();
+  State<11>x;x.initialized=true;x.q_m=quat();x.omega_m=vec();x.q_t=quat();x.e_t=vec();x.K_s=Matrix3d::Random();x.K_r=Matrix3d::Random();x.Theta=Mat11::Random();
+  x.previous_error=quat();x.previous_reference_error=quat();x.h=i%2?-1:1;x.h_m=i%3?-1:1;x.h_t=i%4?-1:1;
+  const Matrix3d R=quat().toRotationMatrix(),Rd=quat().toRotationMatrix();const Vector3d w=vec(),wd=vec(),ad=vec(),m0=vec();
+  const double alpha=3*normal(rng),beta=normal(rng),v2=std::abs(normal(rng));const Vec11 phi=qrbpBasis(w,v2,alpha,beta);
+  Mat11 W=Mat11::Random();W.topRows<5>()=gyroscopicCoefficients(J);
+  Matrix<double,3,6>C=W.bottomRows<6>().transpose();
+  matrixNear(W.transpose()*phi,-w.cross(J*w)+C*phi.tail<6>(),2e-12,"complete QRBP eleven-function moment matching");
+  Eigen::internal::set_is_malloc_allowed(false);auto o=evaluate(p,x,R,w,Rd,wd,ad,phi,m0);Eigen::internal::set_is_malloc_allowed(true);
+  auto lifted=x;lifted.previous_error.coeffs()*=-1;lifted.h*=-1;auto equiv=evaluate(p,lifted,R,w,Rd,wd,ad,phi,m0);matrixNear(o.torque,equiv.torque,2e-12,"eleven-function lift covariance");
+  const Matrix3d ksStar=-p.D_s*J,krStar=J,ks0=-p.D_s*p.J_0,kr0=p.J_0;
+  Mat11 th0=Mat11::Zero();th0.topRows<5>()=gyroscopicCoefficients(p.J_0);
+  const Matrix3d tx=x.K_s-ksStar,tr=x.K_r-krStar;const Mat11 tt=x.Theta-W;
+  constexpr double sx=.07,sr=.11,st=.05;
+  // Proposed extension only: fixed centers, scalar leakage outside Gamma.
+  o.K_s_dot-=sx*(x.K_s-ks0);o.K_r_dot-=sr*(x.K_r-kr0);o.Theta_dot-=st*(x.Theta-th0);
+  Vector3d residual=vec();residual*=.05/(1+residual.norm());const double dbar=.05;
+  const Matrix3d Q=o.q_target.toRotationMatrix().transpose()*R;const Vector3d nu=Q.transpose()*o.target_omega;
+  const Vector3d wdot=B*(o.torque+m0+W.transpose()*phi+residual);
+  const Vector3d edot=wdot+w.cross(nu)-Q.transpose()*o.target_alpha;
+  const Vector3d epsdot=.5*(o.q_error.w()*o.e_omega+o.q_error.vec().cross(o.e_omega));
+  const Vector3d sdot=edot+p.lambda*x.h*epsdot;
+  const double actual=p.k*x.h*o.q_error.vec().dot(o.e_omega)+o.s.dot(sdot)+parameterDerivative(tx,p.Gamma_s,B,o.K_s_dot)+parameterDerivative(tr,p.Gamma_r,B,o.K_r_dot)+parameterDerivative(tt,p.Gamma_Theta,B,o.Theta_dot);
+  const double leak=-sx*parameterDerivative(tx,p.Gamma_s,B,Matrix3d(x.K_s-ks0))-sr*parameterDerivative(tr,p.Gamma_r,B,Matrix3d(x.K_r-kr0))-st*parameterDerivative(tt,p.Gamma_Theta,B,Mat11(x.Theta-th0));
+  const double expected=-o.s.dot(p.D_s*o.s)-p.k*p.lambda*o.q_error.vec().squaredNorm()+o.s.dot(B*residual)+leak;
+  const double err=std::abs(actual-expected)/(1+std::abs(actual)+std::abs(expected));worst=std::max(worst,err);require(err<3e-10,"centered leakage exact derivative in full two-sided metric");
+  const double Ce=std::max(4*p.k,6*p.lambda*p.lambda)/(1-p.delta),Cs=.5+2/(1-p.delta);
+  const double energy=.5*(parameterMetric(tx,p.Gamma_s,B)+parameterMetric(tr,p.Gamma_r,B)+parameterMetric(tt,p.Gamma_Theta,B));
+  const double V=o.state_storage+energy;
+  require(V<=Ce*o.q_error.vec().squaredNorm()+Cs*o.s.squaredNorm()+energy+1e-9,"reuse full-flow storage bound");
+  const double dmin=p.D_s.diagonal().minCoeff(),bmax=SelfAdjointEigenSolver<Matrix3d>(B).eigenvalues().maxCoeff();
+  const double C0=.5*(sx*parameterMetric(Matrix3d(ks0-ksStar),p.Gamma_s,B)+sr*parameterMetric(Matrix3d(kr0-krStar),p.Gamma_r,B)+st*parameterMetric(Mat11(th0-W),p.Gamma_Theta,B));
+  const double Cbound=bmax*bmax*dbar*dbar/(2*dmin)+C0;
+  const double decay=std::min({dmin/(2*Cs),p.k*p.lambda/Ce,sx,sr,st});
+  const double gap=(actual+decay*V-Cbound)/(1+std::abs(actual)+decay*V+Cbound);worstBound=std::max(worstBound,gap);require(gap<2e-10,"global flow-set practical bound without attitude restrictions");
+  if(o.jumped)require(o.jump_storage_change<=-4*p.k*p.delta+1e-12,"robust extension preserves complete-storage jump decrease");
+ }
+ std::cout<<"QRBP residual/leakage identities: 6000 cases; max normalized equality error "<<worst<<", max bound excess "<<worstBound<<'\n';
+ // A row-metric Frobenius projection need not contract the unknown right-inertia metric.
+ Matrix<double,11,3>M=Mat11::Zero(),ideal=Mat11::Zero();M.row(5)<<.12,.12,0;
+ Matrix3d B=Vector3d(1000,100,100).asDiagonal();ideal.topRows<5>()=gyroscopicCoefficients(B.inverse());ideal.row(5)=M.row(5)*B;ideal.row(5)*=.149/ideal.row(5).norm();
+ const Mat11 Y=M;const Matrix<double,11,11>gamma=Matrix<double,11,11>::Identity();const auto projected=_projection_operator_::_ball_::projectionMatrix(M,Y,.0225,.04,gamma);
+ require(ideal.norm()<.15,"projection counterexample ideal belongs to inner ball");
+ const double contribution=parameterDerivative(Mat11(M-ideal),gamma,B,Mat11(projected.projected_matrix-Y));require(contribution>0,"Euler row projector is not a general quaternion-metric contraction");
+ std::cout<<"Projection reuse counterexample: ideal norm "<<ideal.norm()<<", positive storage contribution "<<contribution<<'\n';
+}
+void qrbpMotion(){
+ const Matrix3d J0=inertia(1);int count=0;double worst=0,peak=0;int exactHalfTurns=0;
+ for(bool two:{false,true})for(bool robust:{false,true})for(int axis=0;axis<3;++axis)for(bool moving:{false,true}){
+  Matrix3d J=1.1*J0;J(0,1)+=.0001;J(1,0)+=.0001;const Matrix3d B=J.inverse();auto p=fixture<11>(J0,two);State<11>x;Output<11>o;
+  Quaterniond q0=rotationIncrement(Vector3d(.4,-.2,2.8));Quaterniond q=(q0*Quaterniond(AngleAxisd(M_PI,Vector3d::Unit(axis)))).normalized();Vector3d w=Vector3d::Zero();
+  Mat11 W=Mat11::Zero();W.topRows<5>()=gyroscopicCoefficients(J);
+  W.bottomRows<6>()<<1e-5,-2e-5,3e-5,2e-5,1e-5,0,-1e-5,0,1e-5,0,1e-5,-1e-5,1e-5,0,2e-5,-2e-5,1e-5,0;
+  for(int step=0;step<=4000;++step){
+   const double t=.01*step;const Vector3d wd=moving?Vector3d(0,.3,0):Vector3d::Zero();const Quaterniond qd=(q0*rotationIncrement(t*wd)).normalized();
+   const Vec11 phi=qrbpBasis(w,1+.2*std::sin(.3*t),.5*std::sin(.4*t),.3*std::cos(.2*t));const Vector3d m0(.001*std::sin(t),-.0005*std::cos(t),.0003);
+   Eigen::internal::set_is_malloc_allowed(false);if(x.initialized)advance(x,o,.01);o=evaluate(p,x,q.toRotationMatrix(),w,qd.toRotationMatrix(),wd,Vector3d::Zero(),phi,m0);
+   if(robust){Mat11 center=Mat11::Zero();center.topRows<5>()=gyroscopicCoefficients(J0);o.K_s_dot-=.01*(x.K_s+p.D_s*J0);o.K_r_dot-=.01*(x.K_r-J0);o.Theta_dot-=.01*(x.Theta-center);}
+   Eigen::internal::set_is_malloc_allowed(true);
+   require(o.torque.allFinite()&&x.Theta.allFinite(),"half-turn/repeated-rotation fixture remains finite");near(x.q_m.norm(),1,1e-12,"reference manifold");near(x.q_t.norm(),1,1e-12,"transient manifold");
+   if(step==0){require(o.torque.norm()>.005,"all-axis half-turn restoring torque");++exactHalfTurns;}
+   peak=std::max(peak,x.Theta.norm());
+   if(step==4000){const double err=angle(Quaterniond(qd.toRotationMatrix().transpose()*q.toRotationMatrix()));worst=std::max(worst,err);require(err<.03,"100 Hz final tracking error");break;}
+   for(int sub=0;sub<10;++sub){
+    const double ts=t+.001*sub;const Vector3d d=robust?Vector3d(.0001*std::sin(.2*ts),.0001*std::cos(.3*ts),.00005):Vector3d::Zero();
+    auto acceleration=[&](const Vector3d&ww){Vec11 ph=phi;ph.head<5>()=gyroscopicRegressor(ww);return Vector3d(B*(o.torque+m0+W.transpose()*ph+d));};
+    const Vector3d mid=w+.0005*acceleration(w);q=(q*rotationIncrement(.001*mid)).normalized();w+=.001*acceleration(mid);
+   }
+  }++count;
+ }
+ std::cout<<"QRBP 100 Hz reuse fixtures: "<<count<<" runs, "<<exactHalfTurns<<" exact half-turn starts, max final angle error "<<worst<<" rad, peak Theta norm "<<peak<<'\n';
+}
+void generatorDomain(){
+ GeneratorParameters p;p.D_F=Vector3d(6,7,8).asDiagonal();p.k_F=24;p.d_heading=6;p.k_heading=24;p.force_off=.1;p.force_on=.2;p.force_full=1;p.heading_off=.05;p.heading_on=.1;p.heading_full=.3;p.delta_F=.15;p.delta_heading=.15;p.bridge_on=-.95;p.bridge_off=-.9;
+ int cases=0;
+ for(int axis=0;axis<3;++axis)for(double theta:{-M_PI,-M_PI/2,0.,M_PI/2,M_PI}){
+  GeneratorState x;x.initialized=true;x.q_H=Quaterniond(AngleAxisd(theta,Vector3d::Unit(axis)));x.q_M=x.q_H;x.omega_F<<.2,-.1,.3;x.nu=.1;
+  const Quaterniond before=x.q_H;const auto o=evaluateGenerator(p,x,Vector3d::Zero(),0);
+  matrixNear(x.q_H.coeffs(),before.coeffs(),0,"zero force does not reset orientation");require(o.thrust==0&&o.alpha.allFinite()&&o.force_residual.norm()==0,"zero force continuation at every chart boundary");++cases;
+ }
+ for(int direction:{-1,1}){GeneratorState x;x.initialized=true;x.q_H=Quaterniond::FromTwoVectors(Vector3d::UnitZ(),direction*Vector3d::UnitX());x.q_M=x.q_H;
+  auto o=evaluateGenerator(p,x,-10*x.q_H.toRotationMatrix().col(2),0.);require(!x.heading_active&&o.alpha.allFinite(),"heading alignment disables undefined heading correction only");++cases;
+ }
+ bool bridge=false;const Quaterniond frame=Quaterniond::Identity();const auto transported=transportGeneratorFrame(p,frame,-Vector3d::UnitZ(),bridge);
+ require(bridge,"antipodal transport uses retained bridge chart");matrixNear(transported*Vector3d::UnitZ(),-Vector3d::UnitZ(),1e-12,"exact antipodal force target remains defined");++cases;
+ std::cout<<"Generator domain checks: "<<cases<<" zero-force/alignment/antipodal cases using unchanged helper\n";
+}
+void orientationPairs(){
+ int cases=0;
+ for(bool two:{false,true})for(int actualAxis=0;actualAxis<3;++actualAxis)for(int desiredAxis=0;desiredAxis<3;++desiredAxis)
+ for(double actualAngle:{-M_PI,-M_PI/2,0.,M_PI/2,M_PI})for(double desiredAngle:{-M_PI,-M_PI/2,0.,M_PI/2,M_PI}){
+  auto p=fixture<11>(inertia(1),two);State<11>x;
+  const Matrix3d R=Quaterniond(AngleAxisd(actualAngle,Vector3d::Unit(actualAxis))).toRotationMatrix();
+  const Matrix3d Rd=Quaterniond(AngleAxisd(desiredAngle,Vector3d::Unit(desiredAxis))).toRotationMatrix();
+  const Vector3d w(.2,-.1,.3),wd(-.1,.2,.1),ad(.02,-.01,.03);const Vec11 phi=qrbpBasis(w,0.,0.,0.);
+  Eigen::internal::set_is_malloc_allowed(false);
+  const auto o=evaluate(p,x,R,w,Rd,wd,ad,phi,Vector3d::Zero());advance(x,o,.01);
+  Eigen::internal::set_is_malloc_allowed(true);
+  require(o.torque.allFinite()&&o.target_alpha.allFinite()&&o.K_s_dot.allFinite()&&o.Theta_dot.allFinite(),"actual and planned orientations include all Euler chart boundaries");
+  near(x.q_m.norm(),1,1e-12,"orientation-pair reference manifold");near(x.q_t.norm(),1,1e-12,"orientation-pair transient manifold");++cases;
+ }
+ std::cout<<"Actual/planned attitude pairs: "<<cases<<" all-axis 0, +/-90 and +/-180 degree cases\n";
+}
+int main(){identities<11>();initTests<11>();configTests<11>();qrbpRobustIdentities();qrbpMotion();generatorDomain();orientationPairs();require(jumps_c&&jumps_t&&jumps_m,"all reused branches exercised");std::cout<<"PASS "<<checks<<" checks; reused tracking/transient/reference jumps "<<jumps_c<<'/'<<jumps_t<<'/'<<jumps_m<<'\n';}
+'''
+# This proof fixture never writes production source or gain files.
+source=work/'check.cpp';source.write_text(kernel+extra)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else root/'src/acsl_flight/include/utils'
+exe=work/'check';subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(root/'src/acsl_flight/include/utils/flightstack_helpers'),str(source),'-o',str(exe)],check=True)
+subprocess.run([str(exe)],check=True)
+```
