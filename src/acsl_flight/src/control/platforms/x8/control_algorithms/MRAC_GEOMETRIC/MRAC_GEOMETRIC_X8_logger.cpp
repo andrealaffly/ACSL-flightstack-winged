@@ -110,36 +110,36 @@ void mrac_geometric_logger::logInitHeaders() {
         << "mu_I x [N], "
         << "mu_I y [N], "
         << "mu_I z [N], "
-        << "Desired w_x [rad/s], "
-        << "Desired w_y [rad/s], "
-        << "Desired w_z [rad/s], "
-        << "Desired w_x_dot [rad/s^2], "
-        << "Desired w_y_dot [rad/s^2], "
-        << "Desired w_z_dot [rad/s^2], "
+        << "Desired frame w_x [rad/s], "
+        << "Desired frame w_y [rad/s], "
+        << "Desired frame w_z [rad/s], "
+        << "Desired frame w_x_dot [rad/s^2], "
+        << "Desired frame w_y_dot [rad/s^2], "
+        << "Desired frame w_z_dot [rad/s^2], "
         << "w_x [rad/s], "
         << "w_y [rad/s], "
         << "w_z [rad/s], "
-        << "Command w_x [rad/s], "
-        << "Command w_y [rad/s], "
-        << "Command w_z [rad/s], "
-        << "Reference w_x [rad/s], "
-        << "Reference w_y [rad/s], "
-        << "Reference w_z [rad/s], "
-        << "Reference alpha_x [rad/s^2], "
-        << "Reference alpha_y [rad/s^2], "
-        << "Reference alpha_z [rad/s^2], "
+        << "Model regressor r_x [rad/s^2], "
+        << "Model regressor r_y [rad/s^2], "
+        << "Model regressor r_z [rad/s^2], "
+        << "Reference frame w_x [rad/s], "
+        << "Reference frame w_y [rad/s], "
+        << "Reference frame w_z [rad/s], "
+        << "Reference frame alpha_x [rad/s^2], "
+        << "Reference frame alpha_y [rad/s^2], "
+        << "Reference frame alpha_z [rad/s^2], "
         << "Reference error in w_x [rad/s], "
         << "Reference error in w_y [rad/s], "
         << "Reference error in w_z [rad/s], "
-        << "Xi_e x [-], "
-        << "Xi_e y [-], "
-        << "Xi_e z [-], "
+        << "Target quaternion epsilon x [-], "
+        << "Target quaternion epsilon y [-], "
+        << "Target quaternion epsilon z [-], "
         << "Error in w_x [rad/s], "
         << "Error in w_y [rad/s], "
         << "Error in w_z [rad/s], "
-        << "Integral reference error in w_x [rad/s], "
-        << "Integral reference error in w_y [rad/s], "
-        << "Integral reference error in w_z [rad/s], "
+        << "Filtered target error s_x [rad/s], "
+        << "Filtered target error s_y [rad/s], "
+        << "Filtered target error s_z [rad/s], "
         << "Tau x baseline [Nm], "
         << "Tau y baseline [Nm], "
         << "Tau z baseline [Nm], "
@@ -167,25 +167,70 @@ void mrac_geometric_logger::logInitHeaders() {
         << "Normalized Thrust 7 [-], "
         << "Normalized Thrust 8 [-], "
         << "dead_zone_value_translational [-], "
-        << "dead_zone_value_rotational [-], "
         << "proj_op_activated_K_hat_x_translational [-], "
         << "proj_op_activated_K_hat_r_translational [-], "
         << "proj_op_activated_Theta_hat_translational [-], "
-        << "proj_op_activated_K_hat_x_rotational [-], "
-        << "proj_op_activated_K_hat_r_rotational [-], "
-        << "proj_op_activated_Theta_hat_rotational [-], "
         ;     
+
+        oss << "MRAC law version [-], " << "Tracking branch h [-], " << "Reference branch h_m [-], "
+            << "Transient branch h_t [-], " << "Target error eta [-], " << "Switching function g [-], "
+            << "Transient switching function g_t [-], " << "Tracking jump [-], " << "Reference jump [-], " << "Transient jump [-], "
+            << "Tracking storage [rad^2/s^2], " << "Reference storage [rad^2/s^2], " << "Transient storage [rad^2/s^2], "
+            << "Tracking jump storage change [rad^2/s^2], " << "Reference jump storage change [rad^2/s^2], " << "Transient jump storage change [rad^2/s^2], ";
+        generateMatrixHeaders(oss, "Reference quaternion xyzw", CSM->rotation.q_m.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Reference error quaternion xyzw", CIM->rotation.q_reference_error.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Transient quaternion xyzw", CSM->rotation.q_t.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Transient rate error", CSM->rotation.e_t, "[rad/s]");
+        generateMatrixHeaders(oss, "Transient filtered error", CIM->rotation.s_t, "[rad/s]");
+        generateMatrixHeaders(oss, "Transient rate derivative", CIM->rotation.e_t_dot, "[rad/s^2]");
+        generateMatrixHeaders(oss, "Target quaternion xyzw", CIM->rotation.q_target.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Target angular velocity", CIM->rotation.target_omega, "[rad/s]");
+        generateMatrixHeaders(oss, "Target angular acceleration", CIM->rotation.target_alpha, "[rad/s^2]");
+        generateMatrixHeaders(oss, "Rotational regressor phi", CIM->rotation.phi, "[mixed SI]");
+
+        oss << "Position deviation storage [-], " << "Position transient storage [-], ";
+        oss << "VS clamp factor [-], " << "VS error storage [mixed SI], ";
+        generateMatrixHeaders(oss, "VS position reference", CSM->vs_translation.x_m, "[m; m/s]");
+        generateMatrixHeaders(oss, "VS position error", CIM->vs_translation.e, "[m; m/s]");
+        generateMatrixHeaders(oss, "VS switching variable", CIM->vs_translation.s, "[mixed SI]");
+        generateMatrixHeaders(oss, "VS clamping force", CIM->vs_translation.psi, "[N]");
+        generateMatrixHeaders(oss, "VS force regressor", CIM->vs_translation.phi, "[mixed SI]");
+        generateMatrixHeaders(oss, "VS direct gains", CSM->vs_translation.K, "[mixed SI]");
+        generateMatrixHeaders(oss, "VS projection h", CIM->vs_translation.projection_h, "[-]");
+        generateMatrixHeaders(oss, "VS continuous projection", CIM->vs_translation.projected, "[-]");
+        generateMatrixHeaders(oss, "VS sampled projection", CSM->vs_translation.step_projected, "[-]");
+        generateMatrixHeaders(oss, "Two-layer position reference", CSM->translation.x_m, "[m; m/s]");
+        generateMatrixHeaders(oss, "Two-layer position transient", CSM->translation.e_t, "[m; m/s]");
+        generateMatrixHeaders(oss, "Two-layer position deviation", CIM->translation.epsilon, "[m; m/s]");
+        generateMatrixHeaders(oss, "Two-layer position regressor", CIM->translation.phi, "[mixed SI]");
+        generateMatrixHeaders(oss, "Two-layer K_x", CSM->translation.K_x, "[mixed SI]");
+        generateMatrixHeaders(oss, "Two-layer K_r", CSM->translation.K_r, "[kg]");
+        generateMatrixHeaders(oss, "Two-layer K_g", CSM->translation.K_g, "[mixed SI]");
+        generateMatrixHeaders(oss, "Two-layer force Theta", CSM->translation.Theta, "[mixed SI]");
 
         // Use the helper function to create the header for the matrix data
         generateMatrixHeaders(oss, "R_d", CIM->R_d, "[-]");
+        oss << "Attitude generator version [-], " << "Generator force active [-], " << "Generator heading active [-], "
+            << "Generator force branch [-], " << "Generator heading branch [-], " << "Generator bridge chart [-], "
+            << "Generator force weight [-], " << "Generator heading weight [-], " << "Generator heading projection [-], "
+            << "Generator force restarted [-], " << "Generator heading restarted [-], "
+            << "Generator force jumped [-], " << "Generator heading jumped [-], "
+            << "Generator spin rate [rad/s], " << "Generator spin acceleration [rad/s^2], ";
+        generateMatrixHeaders(oss, "Generator force frame quaternion", CSM->generator.q_H.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Generator transport quaternion", CSM->generator.q_M.coeffs(), "[-]");
+        generateMatrixHeaders(oss, "Generator heading half angle", CSM->generator.z, "[-]");
+        generateMatrixHeaders(oss, "Generator force rate", CSM->generator.omega_F, "[rad/s]");
+        generateMatrixHeaders(oss, "Generator force acceleration", CIM->generator.alpha_F, "[rad/s^2]");
+        generateMatrixHeaders(oss, "Generator force residual", CIM->generator.force_residual, "[N]");
+        generateMatrixHeaders(oss, "Total force realization residual", CIM->generator.force_residual, "[N]");
         generateMatrixHeaders(oss, "R_d_dot", CIM->R_d_dot, "[-]" );
         generateMatrixHeaders(oss, "R_ji", CIM->Rji, "[-]");
-        generateMatrixHeaders(oss, "K_hat_x_translational", CSM->K_hat_x_tran, "[-]");
-        generateMatrixHeaders(oss, "K_hat_r_translational", CSM->K_hat_r_tran, "[-]");
-        generateMatrixHeaders(oss, "Theta_hat_translational", CSM->Theta_hat_tran, "[-]");
-        generateMatrixHeaders(oss, "K_hat_x_rotational", CSM->K_hat_x_rot, "[-]");
-        generateMatrixHeaders(oss, "K_hat_r_rotational", CSM->K_hat_r_rot, "[-]");
-        generateMatrixHeaders(oss, "Theta_hat_rotational", CSM->Theta_hat_rot, "[-]"); 
+        generateMatrixHeaders(oss, "Legacy K_hat_x_translational", CSM->K_hat_x_tran, "[-]");
+        generateMatrixHeaders(oss, "Legacy K_hat_r_translational", CSM->K_hat_r_tran, "[-]");
+        generateMatrixHeaders(oss, "Legacy Theta_hat_translational", CSM->Theta_hat_tran, "[-]");
+        generateMatrixHeaders(oss, "K_s_rotational", CSM->rotation.K_s, "[-]");
+        generateMatrixHeaders(oss, "K_r_rotational", CSM->rotation.K_r, "[-]");
+        generateMatrixHeaders(oss, "Theta_rotational", CSM->rotation.Theta, "[-]");
 
     BOOST_LOG(logger_logdata) << oss.str();
 }
@@ -356,27 +401,27 @@ void mrac_geometric_logger::logLogData() {
         << CIM->omega(0) << ", "
         << CIM->omega(1) << ", "
         << CIM->omega(2) << ", "
-        << CIM->omega_cmd(0) << ", "
-        << CIM->omega_cmd(1) << ", "
-        << CIM->omega_cmd(2) << ", "
-        << CSM->omega_ref(0) << ", "
-        << CSM->omega_ref(1) << ", "
-        << CSM->omega_ref(2) << ", "
-        << CIM->omega_ref_dot(0) << ", "
-        << CIM->omega_ref_dot(1) << ", "
-        << CIM->omega_ref_dot(2) << ", "
-        << CIM->e_omega_ref(0) << ", "
-        << CIM->e_omega_ref(1) << ", "
-        << CIM->e_omega_ref(2) << ", "
-        << CIM->Xi_e(0) << ", "
-        << CIM->Xi_e(1) << ", "
-        << CIM->Xi_e(2) << ", "
-        << CIM->omega_e(0) << ", "
-        << CIM->omega_e(1) << ", "
-        << CIM->omega_e(2) << ", "
-        << CSM->e_omega_ref_I(0) << ", "
-        << CSM->e_omega_ref_I(1) << ", "
-        << CSM->e_omega_ref_I(2) << ", "
+        << CIM->rotation.r(0) << ", "
+        << CIM->rotation.r(1) << ", "
+        << CIM->rotation.r(2) << ", "
+        << CSM->rotation.omega_m(0) << ", "
+        << CSM->rotation.omega_m(1) << ", "
+        << CSM->rotation.omega_m(2) << ", "
+        << CIM->rotation.a_m(0) << ", "
+        << CIM->rotation.a_m(1) << ", "
+        << CIM->rotation.a_m(2) << ", "
+        << CIM->rotation.e_m(0) << ", "
+        << CIM->rotation.e_m(1) << ", "
+        << CIM->rotation.e_m(2) << ", "
+        << CIM->rotation.q_error.vec()(0) << ", "
+        << CIM->rotation.q_error.vec()(1) << ", "
+        << CIM->rotation.q_error.vec()(2) << ", "
+        << CIM->rotation.e_omega(0) << ", "
+        << CIM->rotation.e_omega(1) << ", "
+        << CIM->rotation.e_omega(2) << ", "
+        << CIM->rotation.s(0) << ", "
+        << CIM->rotation.s(1) << ", "
+        << CIM->rotation.s(2) << ", "
         << CIM->tau_rot_baseline(0) << ", "
         << CIM->tau_rot_baseline(1) << ", "
         << CIM->tau_rot_baseline(2) << ", "
@@ -404,25 +449,72 @@ void mrac_geometric_logger::logLogData() {
         << (*cntrl_input)(6) << ", "
         << (*cntrl_input)(7) << ", "
         << CIM->dead_zone_value_translational << ", "
-        << CIM->dead_zone_value_rotational << ", "
         << CIM->proj_op_activated_K_hat_x_translational << ", "
         << CIM->proj_op_activated_K_hat_r_translational << ", "
         << CIM->proj_op_activated_Theta_hat_translational << ", "
-        << CIM->proj_op_activated_K_hat_x_rotational << ", "
-        << CIM->proj_op_activated_K_hat_r_rotational << ", "
-        << CIM->proj_op_activated_Theta_hat_rotational << ", "
         ;
+
+        oss << (CIM->rotation.variable_structure_outer ? 4 : (CIM->rotation.two_layer ? 3 : 2)) << ", " << CSM->rotation.h << ", " << CSM->rotation.h_m << ", "
+            << CSM->rotation.h_t << ", " << CIM->rotation.q_error.w() << ", " << CIM->rotation.g << ", " << CIM->rotation.g_t << ", "
+            << CIM->rotation.jumped << ", " << CIM->rotation.reference_jumped << ", " << CIM->rotation.transient_jumped << ", "
+            << CIM->rotation.state_storage << ", " << CIM->rotation.reference_storage << ", " << CIM->rotation.transient_storage << ", "
+            << CIM->rotation.jump_storage_change << ", " << CIM->rotation.reference_jump_storage_change << ", " << CIM->rotation.transient_jump_storage_change << ", ";
+        appendEigenData(oss, CSM->rotation.q_m.coeffs());
+        appendEigenData(oss, CIM->rotation.q_reference_error.coeffs());
+        appendEigenData(oss, CSM->rotation.q_t.coeffs());
+        appendEigenData(oss, CSM->rotation.e_t);
+        appendEigenData(oss, CIM->rotation.s_t);
+        appendEigenData(oss, CIM->rotation.e_t_dot);
+        appendEigenData(oss, CIM->rotation.q_target.coeffs());
+        appendEigenData(oss, CIM->rotation.target_omega);
+        appendEigenData(oss, CIM->rotation.target_alpha);
+        appendEigenData(oss, CIM->rotation.phi);
+
+        oss << CIM->translation.error_storage << ", " << CIM->translation.transient_storage << ", ";
+        oss << CIM->vs_translation.clamp << ", " << CIM->vs_translation.error_storage << ", ";
+        appendEigenData(oss, CSM->vs_translation.x_m);
+        appendEigenData(oss, CIM->vs_translation.e);
+        appendEigenData(oss, CIM->vs_translation.s);
+        appendEigenData(oss, CIM->vs_translation.psi);
+        appendEigenData(oss, CIM->vs_translation.phi);
+        appendEigenData(oss, CSM->vs_translation.K);
+        appendEigenData(oss, CIM->vs_translation.projection_h);
+        appendEigenData(oss, CIM->vs_translation.projected);
+        appendEigenData(oss, CSM->vs_translation.step_projected);
+        appendEigenData(oss, CSM->translation.x_m);
+        appendEigenData(oss, CSM->translation.e_t);
+        appendEigenData(oss, CIM->translation.epsilon);
+        appendEigenData(oss, CIM->translation.phi);
+        appendEigenData(oss, CSM->translation.K_x);
+        appendEigenData(oss, CSM->translation.K_r);
+        appendEigenData(oss, CSM->translation.K_g);
+        appendEigenData(oss, CSM->translation.Theta);
 
         // User helper functions to output the matrix data
         appendEigenData(oss, CIM->R_d);
+        oss << 1 << ", " << CSM->generator.force_active << ", " << CSM->generator.heading_active << ", "
+            << CSM->generator.h_F << ", " << CSM->generator.h_heading << ", " << CSM->generator.bridge << ", "
+            << CIM->generator.rho_F << ", " << CIM->generator.rho_heading << ", " << CIM->generator.sigma << ", "
+            << CIM->generator.force_restarted << ", " << CIM->generator.heading_restarted << ", "
+            << CIM->generator.force_jumped << ", " << CIM->generator.heading_jumped << ", "
+            << CSM->generator.nu << ", " << CIM->generator.nu_dot << ", ";
+        // Eigen quaternion coeffs are logged as x,y,z,w; startup JSON uses w,x,y,z.
+        appendEigenData(oss, CSM->generator.q_H.coeffs());
+        appendEigenData(oss, CSM->generator.q_M.coeffs());
+        appendEigenData(oss, CSM->generator.z);
+        appendEigenData(oss, CSM->generator.omega_F);
+        appendEigenData(oss, CIM->generator.alpha_F);
+        appendEigenData(oss, CIM->generator.force_residual);
+        // Total geometric mismatch in inertial N; actuator/allocation errors are separate.
+        appendEigenData(oss, -CIM->u(0)*CIM->Rji.col(2)-CIM->mu_tran_I);
         appendEigenData(oss, CIM->R_d_dot);
         appendEigenData(oss, CIM->Rji);
         appendEigenData(oss, CSM->K_hat_x_tran);
         appendEigenData(oss, CSM->K_hat_r_tran);
         appendEigenData(oss, CSM->Theta_hat_tran);
-        appendEigenData(oss, CSM->K_hat_x_rot);
-        appendEigenData(oss, CSM->K_hat_r_rot);
-        appendEigenData(oss, CSM->Theta_hat_rot);
+        appendEigenData(oss, CSM->rotation.K_s);
+        appendEigenData(oss, CSM->rotation.K_r);
+        appendEigenData(oss, CSM->rotation.Theta);
 
     BOOST_LOG(logger_logdata) << oss.str();
 }

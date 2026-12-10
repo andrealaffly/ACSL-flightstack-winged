@@ -62,8 +62,6 @@ using namespace _control_algorithm_base_;
 using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
-// Define the number of states in the boost array for integration
-#define NSI 135
 
 namespace _quadm_{
 namespace _mrac_geometric_2l_{
@@ -130,23 +128,8 @@ class mrac_geometric_2l: public controller_base
       // Piecewise polynomial trajectory object
       piecewise_polynomial_trajectory ud;
 
-      // Initilaize the logger
-      mrac_geometric_2l_logger logger;
 
     private:
-      // Define the state vector
-      rk4_array<double, NSI> y;
-      rk4_array<double, NSI> dy;
-
-      // Define the model
-      void model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, double t);
-
-      // Create a RungeKutta object.
-      boost::numeric::odeint::runge_kutta4<rk4_array<double, NSI>> rk4;
-
-      // Create a RungeKutta-Cash-Karp54 object
-      boost::numeric::odeint::runge_kutta_cash_karp54<rk4_array<double, NSI>> rk54;
-
       // Define the internal parameter members of the controller 
       controller_internal_parameters cip;
 
@@ -156,6 +139,9 @@ class mrac_geometric_2l: public controller_base
       // Define the internal integrated state members of the controller
       controller_integrated_state_members csm; 
 
+      // Logged states exist before the logger is constructed.
+      mrac_geometric_2l_logger logger;
+
       // Member to unwrap the heading for heading command
       ::_quadm_::_mrac_geometric_2l_::SimplePsiUnwrapState psiState;
 
@@ -163,11 +149,8 @@ class mrac_geometric_2l: public controller_base
       // Function to compute the translational control in the inertial frame
       void compute_translational_control_in_I();
 
-      // Function to compute the thrust (u1) and the desired rotation matrix
+      // Evaluate thrust and the common generator attitude/rate/acceleration command
       void compute_u1_R_d();
-
-      // Function to observe the outerloop control input
-      void compute_translational_control_rate();
 
       // Function to compute the rotational control input
       void compute_rotational_control();
@@ -177,9 +160,6 @@ class mrac_geometric_2l: public controller_base
 
       // Incrementally unwrap yaw by removing ±2*pi jumps in the difference.
       double unwrapPsiSimple(double psi_wrapped, ::_quadm_::_mrac_geometric_2l_::SimplePsiUnwrapState &state);
-
-      // Assign the values from rk4 to controller internal members
-      void assign_from_rk4();
 
 };
 

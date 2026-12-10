@@ -107,6 +107,21 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
 	file >> j;
 
   // Controller matrices ----------------------------------------------------------------------------------------------
+  // Select the position and attitude reference architecture during construction.
+  try {
+    cip.generator = _hybrid_mrac_::readGeneratorParameters(j.at("ATTITUDE_GENERATOR"));
+    cip.rotation = _hybrid_mrac_::readControllerParameters<5>(j, inertia_matrix_q, false);
+    if (cip.rotation.two_layer) {
+      cip.translation = _hybrid_mrac_::readTranslationParameters<3>(j.at("TWO_LAYER_TRANSLATIONAL"), MASS);
+    } else if (cip.rotation.variable_structure_outer) {
+      cip.vs_translation = _hybrid_mrac_::readVSTranslationParameters<3>(j.at("VS_TRANSLATIONAL"), MASS);
+    }
+  } catch (const std::exception& error) {
+    FLIGHTSTACK_FATAL(MsgSource::CONTROL, error.what());
+    throw;
+  }
+
+  if (!cip.rotation.two_layer && !cip.rotation.variable_structure_outer) {
   // Translational parameters
   cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_refmod_translational"]);
   cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_refmod_translational"]);
@@ -119,33 +134,10 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
   cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
   cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
 
-  // Rotational parameters
-  cip.Kp_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_omega_ref"]);
-  cip.Ki_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KI_omega_ref"]);
-  cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);
-  cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);
-  cip.Ka_att = jsonToScaledMatrix<double, 3, 1>(j["ROTATIONAL"]["Ka_rotational"]);
-
-  // The attitude error function needs positive, distinct weights (four isolated equilibria)
-  if (!(cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) &&
-        cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2)))
-  {
-    FLIGHTSTACK_FATAL(MsgSource::CONTROL, "Ka_rotational must be positive and distinct. Got:", cip.Ka_att.transpose());
   }
 
-  cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
-  cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
-  cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 6, 6>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
-  cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
 
-  // Differentiator matrices
-  cip.A_filter_mu = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_mu"]);
-  cip.B_filter_mu = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_mu"]);
-  cip.C_filter_mu = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_mu"]);
-  cip.A_filter_omega_d = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_omega_d"]);
-  cip.B_filter_omega_d = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_omega_d"]);
-  cip.C_filter_omega_d = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_omega_d"]);
-
+  if (!cip.rotation.two_layer && !cip.rotation.variable_structure_outer) {
   // Robustification Parameters
   cip.dead_zone_delta_translational = j["ROBUSTIFICATION"]["dead_zone_delta_translational"];
   cip.dead_zone_e0_translational = j["ROBUSTIFICATION"]["dead_zone_e0_translational"];
@@ -159,17 +151,7 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
   cip.projection_x_max_Theta_translational = j["ROBUSTIFICATION"]["projection_x_max_Theta_translational"];
   cip.projection_epsilon_Theta_translational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_translational"];
 
-  cip.dead_zone_delta_rotational = j["ROBUSTIFICATION"]["dead_zone_delta_rotational"];
-  cip.dead_zone_e0_rotational = j["ROBUSTIFICATION"]["dead_zone_e0_rotational"];
-  cip.sigma_x_rotational = j["ROBUSTIFICATION"]["sigma_x_rotational"];
-  cip.sigma_r_rotational = j["ROBUSTIFICATION"]["sigma_r_rotational"];
-  cip.sigma_Theta_rotational = j["ROBUSTIFICATION"]["sigma_Theta_rotational"];
-  cip.projection_x_max_x_rotational = j["ROBUSTIFICATION"]["projection_x_max_x_rotational"]; 
-  cip.projection_epsilon_x_rotational = j["ROBUSTIFICATION"]["projection_epsilon_x_rotational"];
-  cip.projection_x_max_r_rotational = j["ROBUSTIFICATION"]["projection_x_max_r_rotational"];
-  cip.projection_epsilon_r_rotational = j["ROBUSTIFICATION"]["projection_epsilon_r_rotational"];
-  cip.projection_x_max_Theta_rotational = j["ROBUSTIFICATION"]["projection_x_max_Theta_rotational"];
-  cip.projection_epsilon_Theta_rotational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_rotational"];
+  }
 
 }
 
@@ -180,13 +162,13 @@ void mrac_geometric::init() {
   y.fill(0.0);
   dy.fill(0.0);
 
-  // Command filters
-  cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
-  cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
-  cim.filter_mu_z.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
-  cim.filter_omega_x_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
-  cim.filter_omega_y_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
-  cim.filter_omega_z_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
+
+  // First evaluation initializes the mission reference and each selected MRAC model.
+  csm.generator = _hybrid_mrac_::GeneratorState{};
+  csm.rotation = _hybrid_mrac_::State<5>{};
+  csm.translation = _hybrid_mrac_::TranslationState<3>{};
+  csm.vs_translation = _hybrid_mrac_::VSTranslationState<3>{};
+  if (cip.rotation.two_layer || cip.rotation.variable_structure_outer) { return; }
 
   /// Translational - Initialize matrices
   // Initialize to zero the 6x6 matrix and set the top-right 3x3 block as follows
@@ -213,21 +195,7 @@ void mrac_geometric::init() {
   // Solve the continuous Lyapunov equation to compute P_translational
   cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
 
-  /// Rotational - Initialize matrices
-  // Intialize to zero the 3x3 matrix
-  initMat(cip.A_rot);
 
-  // Initlize to identity the 3x3 matrix 
-  cip.B_rot = Matrix3d::Identity();
-
-  // Set the 3x3 matrix as follows
-  cip.A_ref_rot << -cip.Kp_omega_ref;
-
-  // Set the 3x3 matrix as follows
-  cip.B_ref_rot = Matrix3d::Identity();
-
-  // Solve the continuous Lyapunov eequation to compute P_rotational
-  cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
 
 }
 
@@ -294,12 +262,6 @@ void mrac_geometric::assign_from_rk4()
   int index = 0;
 
   //------------ assign after integration  ------------//
-  cim.filter_mu_x.linkStates(y, index);
-  cim.filter_mu_y.linkStates(y, index);
-  cim.filter_mu_z.linkStates(y, index);
-  cim.filter_omega_x_d.linkStates(y, index);
-  cim.filter_omega_y_d.linkStates(y, index);
-  cim.filter_omega_z_d.linkStates(y, index);
 
   assignElementsToMembers(csm.e_tran_pos_I, y, index);
   assignElementsToMembers(csm.e_tran_pos_ref_I, y, index);
@@ -308,11 +270,6 @@ void mrac_geometric::assign_from_rk4()
   assignElementsToMembers(csm.K_hat_r_tran, y, index);
   assignElementsToMembers(csm.Theta_hat_tran, y, index);
 
-  assignElementsToMembers(csm.e_omega_ref_I, y, index);
-  assignElementsToMembers(csm.omega_ref, y, index);
-  assignElementsToMembers(csm.K_hat_x_rot, y, index);
-  assignElementsToMembers(csm.K_hat_r_rot, y, index);
-  assignElementsToMembers(csm.Theta_hat_rot, y, index);
 }
 
 
@@ -322,12 +279,11 @@ void mrac_geometric::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4
   int index = 0;
 
   //------------ Fill up the dy for integration  ------------//
-  cim.filter_mu_x.writeStateDerivatives(dy, index);
-  cim.filter_mu_y.writeStateDerivatives(dy, index);
-  cim.filter_mu_z.writeStateDerivatives(dy, index);
-  cim.filter_omega_x_d.writeStateDerivatives(dy, index);
-  cim.filter_omega_y_d.writeStateDerivatives(dy, index);
-  cim.filter_omega_z_d.writeStateDerivatives(dy, index);
+
+  if (cip.rotation.two_layer || cip.rotation.variable_structure_outer) {
+    std::fill(dy.begin() + index, dy.end(), 0.0);
+    return;
+  }
 
   assignElementsToDxdt(cim.e_tran_pos, dy, index);
   assignElementsToDxdt(cim.e_tran_pos_ref, dy, index);
@@ -336,17 +292,60 @@ void mrac_geometric::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4
   assignElementsToDxdt(cim.K_hat_r_tran_dot, dy, index);
   assignElementsToDxdt(cim.Theta_hat_tran_dot, dy, index);
 
-  assignElementsToDxdt(cim.e_omega_ref, dy, index);
-  assignElementsToDxdt(cim.omega_ref_dot, dy, index);
-  assignElementsToDxdt(cim.K_hat_x_rot_dot, dy, index);
-  assignElementsToDxdt(cim.K_hat_r_rot_dot, dy, index);
-  assignElementsToDxdt(cim.Theta_hat_rot_dot, dy, index);
 
 }
 
 // Function to compute the outerloop control in I
 void mrac_geometric::compute_translational_control_in_I()
 {
+  if (cip.rotation.variable_structure_outer) {
+    Matrix<double, 3, 1> phi;
+    // Body drag uses body velocity; Rji maps its compensation and adaptive multiplier to/from inertial.
+    const Vector3d body_velocity = cim.Rij * cim.x_tran_vel;
+    phi = -0.5 * body_velocity.norm() * body_velocity;
+    cim.vs_translation = _hybrid_mrac_::evaluateVSTranslation(cip.vs_translation, csm.vs_translation, cim.x_tran,
+                    cim.r_user, cim.r_dot_user, cim.r_ddot_user, G * e3_basis, cim.Rji, phi, Vector3d::Zero());
+    cim.e_tran = cim.vs_translation.e;
+    cim.e_tran_pos = cim.e_tran.head<3>();
+    cim.e_tran_vel = cim.e_tran.tail<3>();
+    cim.e_tran_pos_ref = csm.vs_translation.x_m.head<3>() - cim.r_user;
+    cim.x_tran_ref_dot = cim.vs_translation.x_m_dot;
+    cim.r_cmd_tran = cim.vs_translation.r;
+    cim.mu_tran_I = cim.vs_translation.force;
+    cim.mu_tran_baseline = cim.vs_translation.nominal_force;
+    cim.mu_tran_adaptive = cim.mu_tran_I - cim.mu_tran_baseline;
+    csm.x_tran_ref = csm.vs_translation.x_m;
+    cim.dead_zone_value_translational = 0.0;
+    cim.proj_op_activated_K_hat_x_translational = false;
+    cim.proj_op_activated_K_hat_r_translational = false;
+    cim.proj_op_activated_Theta_hat_translational = false;
+    return;
+  }
+
+  if (cip.rotation.two_layer) {
+    Matrix<double, 3, 1> phi;
+    // Body drag uses body velocity; Rji maps its compensation and adaptive multiplier to/from inertial.
+    const Vector3d body_velocity = cim.Rij * cim.x_tran_vel;
+    phi = -0.5 * body_velocity.norm() * body_velocity;
+    cim.translation = _hybrid_mrac_::evaluateTranslation(cip.translation, csm.translation, cim.x_tran,
+                    cim.r_user, cim.r_dot_user, cim.r_ddot_user, G * e3_basis, cim.Rji, phi, Vector3d::Zero());
+    cim.e_tran = cim.translation.e;
+    cim.e_tran_pos = cim.e_tran.head<3>();
+    cim.e_tran_vel = cim.e_tran.tail<3>();
+    cim.e_tran_pos_ref = csm.translation.x_m.head<3>() - cim.r_user;
+    cim.x_tran_ref_dot = cim.translation.x_m_dot;
+    cim.r_cmd_tran = cim.translation.r;
+    cim.mu_tran_I = cim.translation.force;
+    cim.mu_tran_baseline = cim.translation.nominal_force;
+    cim.mu_tran_adaptive = cim.mu_tran_I - cim.mu_tran_baseline;
+    csm.x_tran_ref = csm.translation.x_m;
+    cim.dead_zone_value_translational = 0.0;
+    cim.proj_op_activated_K_hat_x_translational = false;
+    cim.proj_op_activated_K_hat_r_translational = false;
+    cim.proj_op_activated_Theta_hat_translational = false;
+    return;
+  }
+
   
   // Compute the error in the states
   cim.e_tran_pos << cim.x_tran_pos - csm.x_tran_ref.head<3>();
@@ -455,221 +454,32 @@ void mrac_geometric::compute_translational_control_in_I()
 
 }
 
-// Function to compute the outerloop translational control rate in I using the differentiator
-void mrac_geometric::compute_translational_control_rate()
-{
-
-  // Feed mu to its command filters
-  cim.filter_mu_x.update(cim.mu_tran_I(0));
-  cim.filter_mu_y.update(cim.mu_tran_I(1));
-  cim.filter_mu_z.update(cim.mu_tran_I(2));
-
-  // Compute the rate of change of the translational virtual control input
-  cim.mu_tran_I_dot(0) = cim.filter_mu_x.getOutput();
-  cim.mu_tran_I_dot(1) = cim.filter_mu_y.getOutput();
-  cim.mu_tran_I_dot(2) = cim.filter_mu_z.getOutput();
-
-}
-
 // Compute the orientation commands and the desired total thrust
 void mrac_geometric::compute_u1_R_d()
 {
-
-  // Compute the desired total thrust
-  cim.u(0) = cim.mu_tran_I.norm();
-
-  // Compute the desired body frame z axis
-  cim.b3d = -cim.mu_tran_I / cim.u(0);
-
-  // Compute the desired "heading" vector 
-  cim.c1 << std::cos(cim.psi_user),
-            std::sin(cim.psi_user),
-              0.0;
-
-  // Construct an orthonormal triad
-  cim.n_hat = cim.b3d.cross(cim.c1);
-  cim.sigma = cim.n_hat.norm();
-  cim.b2d =  cim.n_hat / cim.sigma;
-
-  cim.b1d = cim.b2d.cross(cim.b3d);
-
-  // Construct the desired rotation matrix
-  cim.R_d.col(0) = cim.b1d;
-  cim.R_d.col(1) = cim.b2d;
-  cim.R_d.col(2) = cim.b3d;
-
-  // Compute R_d_dot
-  Matrix3d I = Matrix3d::Identity();
-
-  // compute b3d_dot
-  cim.b3d_dot = -1.0 * (1/cim.mu_tran_I.norm()) * (I - cim.b3d * cim.b3d.transpose()) * cim.mu_tran_I_dot;
-
-  // compute b2d_dot
-  cim.c1_dot << -1.0 * cim.psi_dot_user * std::sin(cim.psi_user),
-                  cim.psi_dot_user * std::cos(cim.psi_user),
-                  0.0;
-
-  cim.n_hat_dot = cim.b3d_dot.cross(cim.c1) + cim.b3d.cross(cim.c1_dot);
-
-  cim.b2d_dot = (1/cim.sigma) * (I - cim.b2d * cim.b2d.transpose()) * cim.n_hat_dot;
-
-  // compute b1d_dot
-  cim.b1d_dot = cim.b2d_dot.cross(cim.b3d) + cim.b2d.cross(cim.b3d_dot);
-
-  // assign to R_d_dot
-  cim.R_d_dot.col(0) = cim.b1d_dot;
-  cim.R_d_dot.col(1) = cim.b2d_dot;
-  cim.R_d_dot.col(2) = cim.b3d_dot;
-
-  Matrix3d omega_d_K_skew;
-  omega_d_K_skew = cim.R_d.transpose() * cim.R_d_dot;
-
-  // build the desired angular velocity in the desired frame R_d from the skew symmetric matric omega_d_K_skew
-  // omega_d_K_skew = [   0 -wd3  wd2]
-  //                  [ wd3    0 -wd1]
-  //                  [-wd2  wd1    0]
-  cim.omega_d_in_K(0) = omega_d_K_skew(2, 1);
-  cim.omega_d_in_K(1) = omega_d_K_skew(0, 2);
-  cim.omega_d_in_K(2) = omega_d_K_skew(1, 0);
-
-  // transform the desired angular velocity in the desired frame R_d to the current body frame J
-  cim.omega_d = cim.Rji.transpose() * cim.R_d * cim.omega_d_in_K;
-
-  // Feed omega_d to its command filters
-  cim.filter_omega_x_d.update(cim.omega_d(0));
-  cim.filter_omega_y_d.update(cim.omega_d(1));
-  cim.filter_omega_z_d.update(cim.omega_d(2));
-
-  // Compute the desired angular acceleration
-  Eigen::Matrix<double, 3, 1> omega_dot_d_J;
-  omega_dot_d_J(0) = cim.filter_omega_x_d.getOutput();
-  omega_dot_d_J(1) = cim.filter_omega_y_d.getOutput();
-  omega_dot_d_J(2) = cim.filter_omega_z_d.getOutput();
-
-  // omega_d is expressed in the current body frame, so the filter output is already its body-frame derivative
-  cim.alpha_d = omega_dot_d_J;
+  // Input force is inertial (N); generated rate/acceleration use the desired body frame.
+  cim.generator = _hybrid_mrac_::evaluateGenerator(cip.generator, csm.generator, cim.mu_tran_I, cim.psi_user);
+  cim.u(0) = cim.generator.thrust;
+  cim.R_d = cim.generator.R;
+  cim.R_d_dot = cim.generator.R_dot;
+  cim.omega_d = cim.generator.omega;
+  cim.omega_d_in_K = cim.omega_d;
+  cim.alpha_d = cim.generator.alpha;
 }
 
 // Compute the rotational control
 void mrac_geometric::compute_rotational_control()
 {
-
-  // Compute the error in the attitude
-  Matrix3d I = Matrix3d::Identity();
-  Matrix<double, 3, 1> e1 = I.col(0);
-  Matrix<double, 3, 1> e2 = I.col(1);
-  Matrix<double, 3, 1> e3 = I.col(2);
-  Vector3d a1e1 = cip.Ka_att(0) * e1;
-  Vector3d a2e2 = cip.Ka_att(1) * e2;
-  Vector3d a3e3 = cip.Ka_att(2) * e3;
-  Vector3d r1 = cim.R_d.transpose() * cim.Rji * e1;
-  Vector3d r2 = cim.R_d.transpose() * cim.Rji * e2;
-  Vector3d r3 = cim.R_d.transpose() * cim.Rji * e3;
-
-  cim.Xi_e = a1e1.cross(r1) + a2e2.cross(r2) + a3e3.cross(r3);
-
-  // Compute the error in the angular velocities
-  cim.omega_e << cim.omega - csm.omega_ref;
-
-  // Compute the error between the angular velocity reference model and the desired angular velocity
-  cim.e_omega_ref << csm.omega_ref - cim.omega_d;
-
-  // Compute the command angular velocity
-  cim.omega_cmd << cip.Kp_omega_ref * cim.omega_d - cip.Ki_omega_ref * csm.e_omega_ref_I + cim.alpha_d;
-
-  // Compute the derivative of the refernce angular velocity
-  cim.omega_ref_dot << cip.A_ref_rot * csm.omega_ref + cip.B_ref_rot * cim.omega_cmd;
-
-  // Cache the feedforward term: omega x (J * omega) + J * omega_ref_dot
-  const Vector3d fft = _attitude_commands_::bodyRateFeedforward(inertia_matrix_q, cim.omega, cim.omega_ref_dot);
-
-  // Compute the baseline control input
-  cim.tau_rot_baseline << inertia_matrix_q * ( - cip.Kp_att * cim.Xi_e        // Proportional term
-                                                - cip.Kd_att * cim.omega_e)    // Derivative term
-                                                + fft;                         // Feedforward term
-
-  // Inner loop regressor
-  cim.inner_loop_regressor << cim.omega(1) * cim.omega(2),
-                              cim.omega(0) * cim.omega(2),
-                              cim.omega(0) * cim.omega(1);
-
-  // Compute the augmented regressor vector
-  cim.augmented_inner_loop_regressor << cim.tau_rot_baseline, cim.inner_loop_regressor;
-
-  // Cache the transpose of the tracking error * P * B
-  Matrix<double, 1, 3> e_transpose_p_b = cim.omega_e.transpose() * cip.P_rot * cip.B_rot;
-
-  // Computing the scalar value output from the dead-zone modification modulation function
-  cim.dead_zone_value_rotational = deadZoneModulationFunction(cim.omega_e.transpose(),
-                                                              cip.dead_zone_delta_rotational,
-                                                              cip.dead_zone_e0_rotational);
-
-  // Adaptive laws
-  cim.K_hat_x_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_x_rot,
-                                                cim.dead_zone_value_rotational,
-                                                cim.omega,
-                                                e_transpose_p_b,
-                                                cip.sigma_x_rotational,
-                                                csm.K_hat_x_rot);
-
-  cim.K_hat_r_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_r_rot,
-                                                cim.dead_zone_value_rotational,
-                                                cim.omega_cmd,
-                                                e_transpose_p_b,
-                                                cip.sigma_r_rotational,
-                                                csm.K_hat_r_rot);
-
-  cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_rot,
-                                                  cim.dead_zone_value_rotational,
-                                                  -cim.augmented_inner_loop_regressor,
-                                                  e_transpose_p_b,
-                                                  cip.sigma_Theta_rotational,
-                                                  csm.Theta_hat_rot);	
-
-  // Projection operator - Ball
-  // Projection operator K_hat_x
-  MatrixProjectionOutput<decltype(csm.K_hat_x_rot)> proj_op_output_K_hat_x_rotational = 
-      _ball_::projectionMatrix(csm.K_hat_x_rot,
-                              cim.K_hat_x_rot_dot,
-                              cip.projection_x_max_x_rotational,
-                              cip.projection_epsilon_x_rotational);
-
-  cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
-  cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
-
-  // Projection operator K_hat_r
-  MatrixProjectionOutput<decltype(csm.K_hat_r_rot)> proj_op_output_K_hat_r_rotational = 
-      _ball_::projectionMatrix(csm.K_hat_r_rot,
-                              cim.K_hat_r_rot_dot,
-                              cip.projection_x_max_r_rotational,
-                              cip.projection_epsilon_r_rotational);
-                              
-  cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
-  cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
-
-  // Projection operator Theta_hat
-  MatrixProjectionOutput<decltype(csm.Theta_hat_rot)> proj_op_output_Theta_hat_rotational = 
-      _ball_::projectionMatrix(csm.Theta_hat_rot,
-                              cim.Theta_hat_rot_dot,
-                              cip.projection_x_max_Theta_rotational,
-                              cip.projection_epsilon_Theta_rotational);
-
-  cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
-  cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;
-
-  // Adaptive control law
-  cim.tau_rot_adaptive << csm.K_hat_x_rot.transpose() * cim.omega
-            + csm.K_hat_r_rot.transpose() * cim.omega_cmd
-            - csm.Theta_hat_rot.transpose() * cim.augmented_inner_loop_regressor;
-
-  // Total rotational control input
-  cim.tau_rot << cim.tau_rot_baseline + cim.tau_rot_adaptive;	
-
-  // Assing the control inputs
-  cim.u(1) = cim.tau_rot(0);
-  cim.u(2) = cim.tau_rot(1);
-  cim.u(3) = cim.tau_rot(2);
-
+  Matrix<double, 5, 1> phi;
+  // Independent body-rate products occupy the first five regressor entries.
+  phi.head<5>() = _hybrid_mrac_::gyroscopicRegressor(cim.omega);
+  cim.rotation = _hybrid_mrac_::evaluate(cip.rotation, csm.rotation, cim.Rji, cim.omega,
+                                        cim.R_d, cim.omega_d, cim.alpha_d, phi, Vector3d::Zero());
+  cim.tau_rot_baseline = cim.rotation.nominal_torque;
+  cim.tau_rot = cim.rotation.torque;
+  // Baseline/adaptive split is diagnostic; the allocator receives the full MRAC torque.
+  cim.tau_rot_adaptive = cim.tau_rot - cim.tau_rot_baseline;
+  cim.u.tail<3>() = cim.tau_rot;
 }
 
 // Function to compute the normalized thrusts
@@ -690,6 +500,22 @@ void mrac_geometric::compute_normalized_thrusts()
 
 // Function that is called in control.cpp
 void mrac_geometric::run(const double time_step_rk4_) {
+  // Advance each initialized kernel once using its previous sample, then evaluate current commands.
+  if (csm.generator.initialized) {
+    _hybrid_mrac_::advanceGenerator(csm.generator, cim.generator, time_step_rk4_);
+  }
+  if (csm.vs_translation.initialized) {
+    _hybrid_mrac_::advanceVSTranslation(cip.vs_translation, csm.vs_translation, cim.vs_translation, time_step_rk4_);
+  }
+  if (csm.translation.initialized) {
+    _hybrid_mrac_::advanceTranslation(csm.translation, cim.translation, time_step_rk4_);
+  }
+
+  // Advance the preceding sample once before computing the current torque.
+  if (csm.rotation.initialized) {
+    _hybrid_mrac_::advance(csm.rotation, cim.rotation, time_step_rk4_);
+  }
+
 
 	// Process the dynamics --------------------------------------------------------
 	// 1. Compute the aerodynamics 
@@ -697,8 +523,6 @@ void mrac_geometric::run(const double time_step_rk4_) {
   // 2. Compute the translational control input
   compute_translational_control_in_I();
 
-  // 3. Compute the rate of change of the translational control input
-  compute_translational_control_rate();
 
   // 4. Compute the thrust needed and the desired rotaion matrix
   compute_u1_R_d();

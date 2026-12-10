@@ -52,7 +52,7 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 111
+#define NSI 57
 
 namespace _x8_{
 namespace _mrac_geometric_{
@@ -119,11 +119,9 @@ class mrac_geometric: public controller_base
       // Piecewise polynomial trajectory object
       piecewise_polynomial_trajectory ud;
 
-      // Initilaize the logger
-      mrac_geometric_logger logger;
 
     private:
-      // Define the state vector
+      // Flat Boost.Odeint buffers pack only the legacy position states; control algebra uses Eigen.
       rk4_array<double, NSI> y;
       rk4_array<double, NSI> dy;
 
@@ -145,6 +143,9 @@ class mrac_geometric: public controller_base
       // Define the internal integrated state members of the controller
       controller_integrated_state_members csm; 
 
+      // Logged states exist before the logger is constructed.
+      mrac_geometric_logger logger;
+
       // Member to unwrap the heading for heading command
       ::_x8_::_mrac_geometric_::SimplePsiUnwrapState psiState;
 
@@ -152,11 +153,8 @@ class mrac_geometric: public controller_base
       // Function to compute the translational control in the inertial frame
       void compute_translational_control_in_I();
 
-      // Function to compute the thrust (u1) and the desired rotation matrix
+      // Evaluate thrust and the common generator attitude/rate/acceleration command
       void compute_u1_R_d();
-
-      // Function to observe the outerloop control input
-      void compute_translational_control_rate();
 
       // Function to compute the rotational control input
       void compute_rotational_control();
