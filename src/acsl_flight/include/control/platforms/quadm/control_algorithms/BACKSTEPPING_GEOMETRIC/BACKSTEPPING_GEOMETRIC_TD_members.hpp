@@ -51,6 +51,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 
 #include "Eigen/Dense"
 #include "command_filter.hpp"                // Command filters
+#include "projection_operator.hpp"           // Parameter projection
 #include <chrono>
 #include "quadm.hpp"                         // Header file for vehicle specific information and some other functions
 
@@ -111,6 +112,12 @@ struct controller_internal_parameters {
     double robust_mu;                            // Radius of B_mu for the robust projection state gate
     double projection_x_max_Theta_rotational;    	// Rotational Projection limit for Theta_hat
     double projection_epsilon_Theta_rotational;  	// Rotational Projection tolerance for Theta_hat
+
+    // Fixed metrics for completed parameter steps
+    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_x_tran;
+    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_tran;
+    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_Theta_tran;
+    _projection_operator_::_ball_::DiscreteProjection<9> discrete_projection_Theta_rot;
 };
 
 // Structure for all the members that are mapped to the rk4 vector AFTER integration

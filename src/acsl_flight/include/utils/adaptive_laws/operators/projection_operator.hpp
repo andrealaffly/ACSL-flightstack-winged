@@ -44,6 +44,8 @@
 #define PROJECTION_OPERATOR_HPP
 
 #include <Eigen/Dense>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 
 /**
@@ -126,6 +128,73 @@ struct MatrixProjectionOutput
 
 namespace _ball_
 {
+
+/* Project completed parameter steps onto a ball in the Gamma-inverse metric. */
+template <int Rows>
+class DiscreteProjection
+{
+public:
+  // Factor the fixed metric and validate the set once, before control starts.
+  void initialize(const Eigen::Matrix<double, Rows, Rows>& Gamma,
+                  const double x_max, const double epsilon)
+  {
+    if (!std::isfinite(x_max) || !std::isfinite(epsilon)
+        || x_max < 0.0 || epsilon <= 0.0 || !std::isfinite(x_max + epsilon)
+        || !Gamma.allFinite() || !Gamma.isApprox(Gamma.transpose())) {
+      throw std::invalid_argument("Discrete projection requires a finite ball and symmetric positive-definite Gamma.");
+    }
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, Rows, Rows>> metric(Gamma);
+    if (metric.info() != Eigen::Success || !metric.eigenvalues().allFinite()
+        || metric.eigenvalues().minCoeff() <= 0.0) {
+      throw std::invalid_argument("Discrete projection requires positive-definite Gamma.");
+    }
+    eigenvectors_ = metric.eigenvectors();
+    relative_eigenvalues_ = metric.eigenvalues() / metric.eigenvalues().minCoeff();
+    radius_squared_ = x_max + epsilon;
+    // Leave a roundoff margin when reconstructing an active boundary projection.
+    boundary_radius_ = std::sqrt(radius_squared_) * (1.0 - 32.0 * std::numeric_limits<double>::epsilon());
+    if (!relative_eigenvalues_.allFinite() || boundary_radius_ <= std::sqrt(x_max)) {
+      throw std::invalid_argument("Discrete projection metric or shell cannot be resolved in double precision.");
+    }
+  }
+
+  template <typename Derived>
+  bool project(Eigen::MatrixBase<Derived>& matrix) const
+  {
+    static_assert(Derived::RowsAtCompileTime == Rows, "The metric and estimate must have the same row count.");
+    if (matrix.squaredNorm() <= radius_squared_) {
+      return false;
+    }
+
+    const Eigen::Matrix<double, Rows, Derived::ColsAtCompileTime> coordinates = eigenvectors_.transpose() * matrix;
+    const Eigen::Array<double, Rows, 1> row_norms_squared = coordinates.rowwise().squaredNorm().array();
+    double upper = coordinates.norm() / boundary_radius_ - 1.0;
+    double lower = upper / relative_eigenvalues_.maxCoeff();
+    // Bracket the multiplier using the extreme eigenvalues; retain the feasible upper endpoint.
+    for (int iteration = 0; iteration < 64; ++iteration) {
+      const double midpoint = std::sqrt(lower) * std::sqrt(upper);
+      if (midpoint <= lower || midpoint >= upper) {
+        break;
+      }
+      const double norm_squared =
+          (row_norms_squared / (1.0 + midpoint * relative_eigenvalues_.array()).square()).sum();
+      if (norm_squared > boundary_radius_ * boundary_radius_) {
+        lower = midpoint;
+      } else {
+        upper = midpoint;
+      }
+    }
+    const Eigen::Matrix<double, Rows, 1> scale = (1.0 + upper * relative_eigenvalues_.array()).inverse().matrix();
+    matrix.derived() = eigenvectors_ * (scale.asDiagonal() * coordinates);
+    return true;
+  }
+
+private:
+  Eigen::Matrix<double, Rows, Rows> eigenvectors_;
+  Eigen::Matrix<double, Rows, 1> relative_eigenvalues_;
+  double radius_squared_;
+  double boundary_radius_;
+};
 
 /* 
   Convex function to compute h and dh_dx. 

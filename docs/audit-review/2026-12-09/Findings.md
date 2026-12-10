@@ -10,7 +10,7 @@ The review covers source equations, state and regressor dimensions, shipped gain
 
 Giri's supplied AUDIT-PATCH-NOTES.md governs the historical dispositions. Its original rows and explanatory notes are preserved. Accepted frame, quaternion, feedforward, leakage-sign and filter-startup corrections are not reported again as unfixed defects. Mathematical qualifications below identify precisely what remains beyond those corrections. The absence of the proposed replacement direct-MRAC controller is not a defect.
 
-**Implementation update:** WNG-003 is implemented on dev for CS-05 only, with Dr. L’Afflitto’s explicit permission recorded on December 9, 2026 at 21:08 EST. The shared weighted projection helper and its three CS-05 call sites changed. Gains, selection flags, control rate and saturation policy are unchanged. The rate remains 100 Hz; retuning belongs to Giri. All other changes discussed below remain proposals.
+**Implementation update:** WNG-003 is implemented on dev for CS-05 only, with Dr. L’Afflitto’s explicit permission recorded on December 9, 2026 at 21:08 EST. The shared weighted projection helper and its three CS-05 call sites changed. Gains, selection flags, control rate and saturation policy are unchanged. The rate remains 100 Hz; retuning belongs to Giri. A subsequent authorized implementation addresses FS-028 parameter containment in CS-05 only; its derivation and validation are recorded below. Other proposed changes remain unimplemented.
 
 **Correction recorded during the detailed CS-05 review:** The six geometric controllers' psi_user_unwrapped fields are computed but never read. Earlier statements that these six copies affect desired-yaw logging were incorrect; the logger uses psi_user. Their WNG-002 entries now describe unused computation. The active observer-input finding in CS-09 remains distinct. No original register row was edited.
 
@@ -130,7 +130,7 @@ cim.mu_ebci_tran = -(cip.xi_bar_d_tran / cip.lambda_bar_tran)
 **Accepted correction:** YAW-14.\
 **Revision:** [2da0f6cac1f13c053f18963b5f70c62f05cb9465](https://github.com/andrealaffly/ACSL-flightstack-winged/commit/2da0f6cac1f13c053f18963b5f70c62f05cb9465); the remote dev head still matched at the completion of this review.
 
-**WNG-003 is implemented on dev:** projection now uses the existing adaptive-gain metric in the three affected CS-05 paths. The implemented diff appears below. This does not establish finite-step parameter containment, the complete outer-loop matching argument, or a nonlinear flight guarantee. Gains and the 100 Hz rate are unchanged; Giri retains retuning responsibility. Other CS-05 findings remain open.
+**WNG-003 is implemented on dev:** projection now uses the existing adaptive-gain metric in the three affected CS-05 paths. The implemented diff appears below. The subsequent FS-028 correction implements finite-step parameter containment in CS-05, as described below. Neither correction establishes the complete outer-loop matching argument, vehicle-state barrier invariance, or a nonlinear flight guarantee. Gains and the 100 Hz rate are unchanged; Giri retains retuning responsibility. Other CS-05 findings remain open.
 
 No new issue code is assigned. This section adds evidence and proposed dispositions to the existing codes. Giri's register rows and explanations are unchanged.
 
@@ -139,7 +139,7 @@ No new issue code is assigned. This section adds evidence and proposed dispositi
 | Issue | Finding | Disposition |
 |---|---|---|
 | WNG-003 | The reviewed implementation could increase weighted parameter-error energy relative to the raw update. | Weighted projection implemented for the three affected CS-05 paths; verification recorded below. Other controller groups remain open. |
-| FS-028 | An admissible barrier state produces a parameter-column norm of 0.617933 after one 10 ms update from zero, above the intended outer radius 0.25. | Keep open. Continuous derivative projection does not imply sampled containment. |
+| FS-028 | The uncorrected 10 ms update reaches a rotational column norm of 0.617933, above the outer radius 0.25. | Discrete weighted parameter projection implemented for all four CS-05 adaptive blocks. The counterexample now stays at 0.25 within roundoff. Plant-barrier invariance and other controllers remain open. |
 | FS-032 | The outer-loop matching argument and rotational uncertainty assumptions are incomplete for the equations and bounds used. | Keep open as a proof and model qualification; no replacement MRAC design. |
 | FS-026 | Force and angular-acceleration filters have low-frequency derivative gains 0.5 and 0.1. The force filter also makes the constructed desired rate differ from the actual rate of the commanded attitude. | Keep Duy Ahn/Giri's tuning task; include both derivative residuals in the analysis. |
 | FS-025 | The nominal stationary-reference small-signal model is locally stable at 100 Hz; Giri reports nonlinear divergence at that rate for the tested mission. | Retuning and nonlinear acceptance remain with Giri at 100 Hz. |
@@ -405,11 +405,236 @@ H(s+\Delta t\,a)
 
 The flight controller measures s rather than integrating that Euler prediction. Its all-time barrier claim therefore requires the actual plant evolution and moving command over the held-input interval, including behavior between samples.
 
-**Proposed disposition:** Keep the existing torque-hold response and accepted held-derivative integrator. Do not describe either as a proof of invariance. For an operational claim, establish explicit bounds on updates, trajectories and disturbances at 100 Hz; for unconditional finite-step parameter containment, agree a discrete update with its own proof before changing the code. A weighted continuous projection alone is insufficient. No source diff is proposed for an unresolved discrete design.
+**Implemented correction, CS-05 only:** Apply a discrete weighted projection to the completed adaptive step, after the existing Boost integration and before the next controller tick. The three translational estimates retain whole-matrix Frobenius balls. The rotational estimate retains three independent column balls. The outer radius remains sqrt(x_max + epsilon), which is 0.25 for every shipped block. The derivative projection, robust state gate and held-derivative integrator remain in place.
 
-**How to check:** In the existing 100 Hz SIL workflow, record the maximum parameter-column norms and minimum H, including simulator plant states between controller updates. Document the tested envelope and the assumptions behind any stronger guarantee.
+The finite-step correction is independent of the robust state gate: disabling a derivative correction must not allow a completed estimate to escape its set. Feasible completed updates pass through without a write. Filters, reference and integral states are not projected. The torque-hold response to a nonpositive barrier remains unchanged.
 
-**Confidence:** Parameter-step counterexample confirmed. Universal barrier invariance is unproved here, not disproved by a simulated barrier-exit trajectory. **Implemented:** No.
+#### Discrete update and its metric
+
+Let D_k be the derivative after the existing continuous projection, and let Z_k be the completed integration result. In exact arithmetic, the held-derivative scheme gives
+
+\[
+Z_k=\widehat\Theta_k+\Delta t D_k,\qquad \Delta t=0.01\ {
+m s}.
+\]
+
+Use the existing positive-definite adaptive gain Gamma and the weighted norm
+
+\[
+\|E\|_{\Gamma^{-1},F}^2
+=\operatorname{tr}(E^{\mathsf T}\Gamma^{-1}E).
+\]
+
+If norm(Z_k) <= R, leave Z_k unchanged. Otherwise set
+
+\[
+\widehat\Theta_{k+1}
+=\underset{\|X\|_F\le\rho}{\operatorname{argmin}}\,
+\frac12\|X-Z_k\|_{\Gamma^{-1},F}^2,
+\qquad R=\sqrt{x_{\max}+\epsilon}.
+\]
+
+For a rotational column, use the same expression with the vector norm. In the mathematical construction rho may equal R. The implementation uses rho = R(1 - 32 epsilon_machine) only in the active branch, leaving room for roundoff in the final coordinate transformation. With the shipped values, rho is approximately 0.2499999999999982. Initialization checks that the ideal-parameter inner radius sqrt(x_max) is strictly smaller than rho.
+
+The minimizer is unique. Its stationarity condition gives
+
+\[
+\Gamma^{-1}(X-Z_k)+\lambda X=0,
+\qquad
+X=(I+\lambda\Gamma)^{-1}Z_k,\quad \lambda>0.
+\]
+
+For Gamma = U diag(gamma_i) U^T and C = U^T Z_k, determine lambda from
+
+\[
+\sum_i\frac{\|C_{i,:}\|^2}{(1+\lambda\gamma_i)^2}=\rho^2.
+\]
+
+The left side is strictly decreasing. Factor Gamma once at initialization. In the control loop use the dimensionless multiplier beta = lambda gamma_min, relative eigenvalues g_i = gamma_i/gamma_min, and the bracket
+
+\[
+a=\frac{\|C\|_F}{\rho}-1>0,
+\qquad \frac{a}{g_{\max}}\le\beta\le a.
+\]
+
+The upper endpoint is feasible. At most 64 geometric bisections refine this bracket; the upper endpoint is retained, and the loop stops when the midpoint can no longer separate the endpoints. Reconstruct X by row scaling in the eigenbasis. There is no matrix inverse, factorization, allocation or unbounded iteration in the control loop. Keeping a feasible endpoint gives containment in exact arithmetic even before the scalar solve converges. The minimizer and energy statement are evaluated to floating-point precision, not as an exact-arithmetic software guarantee for overflowing or non-finite computations.
+
+#### Parameter-energy property and its limits
+
+For any fixed ideal parameter Theta-star in the inner ball, the metric projection satisfies the variational inequality
+
+\[
+\left\langle X-\Theta^\star,\Gamma^{-1}(Z_k-X)\right\rangle_F\ge0.
+\]
+
+Expanding the squared distance gives
+
+\[
+\|X-\Theta^\star\|_{\Gamma^{-1},F}^2
+\le\|Z_k-\Theta^\star\|_{\Gamma^{-1},F}^2
+ -\|Z_k-X\|_{\Gamma^{-1},F}^2.
+\]
+
+Thus the discrete correction cannot increase this parameter-error energy relative to the uncorrected candidate. Ordinary Euclidean radial clipping need not have that property for unequal gains. The implemented correction uses Gamma_x_tran, Gamma_r_tran, Gamma_Theta_tran and Gamma_adap, respectively.
+
+This inequality compares the corrected and uncorrected candidates. It does **not** prove decrease relative to the preceding tick: the held update still contributes the positive term Delta-t squared times norm(D_k) squared in a one-step energy expansion. It also does not resolve the unknown non-diagonal effectiveness cross-column terms in FS-032, matching conditions, between-sample plant motion, or invariance of H(s) > 0. Those qualifications and Giri's 100 Hz nonlinear tuning remain open.
+
+#### Implementation and verification
+
+**Authorization:** Dr. L’Afflitto requested FS-028 within CS-05 and confirmed “Changed model. Go ahead.” in this conversation on December 9, 2026 (America/New_York). This authorizes the scoped source correction and its derivation. No other controller group was changed.
+
+**Code locations:** DiscreteProjection in the existing projection_operator.hpp; four cached projection metrics in BACKSTEPPING_GEOMETRIC_TD_members.hpp; metric initialization and post-integration projection in BACKSTEPPING_GEOMETRIC_TD.cpp. The adaptive tail uses indices 24–95 of the unchanged 96-state array: Kx at 24, Kr at 42, translational Theta at 51, rotational Theta at 69. The offsets in the code are derived from member sizes.
+
+The existing projection flags now report whether either derivative projection or completed-step projection activated during that tick. The rotational flag is reset before the barrier branch, so a held step cannot inherit an uninitialized or stale flag. Parameter logs continue to show the estimate used for that tick's control; the corrected next estimate appears on the following tick. No logger columns or integrated states were added.
+
+Startup validates the finite ball data and symmetric positive-definite gain metrics needed by the algorithm. Zero, indefinite and nonsymmetric adaptive-gain matrices are rejected before control starts. All shipped gains and parameter files remain unchanged. The added per-tick work is six norm tests (three matrices and three rotational columns); an escaping block also uses two fixed-size coordinate products and at most 64 scalar bracket iterations. Four fixed eigendecompositions run only at initialization. Target execution time has not been measured.
+
+**Validation performed:** Standalone C++17 harnesses compiled with -O2 -Wall -Wextra -Werror -pedantic, using Eigen 3.4 and Boost 1.83 headers as system includes. No test framework or dependency was added to the repository. Seed 20261209 was used for 60,000 randomized projection cases: 10,000 each for the four shipped block metrics and two dense positive-definite metrics. Checks covered containment, the weighted variational/energy inequalities, stationarity residuals, scalar-gain radial equivalence, exact preservation of feasible inputs, tangential overshoot and invalid startup settings. The WNG-003 counterexample still gives -0.400023582996.
+
+A separate harness compiled the actual member header and the extracted production read_params, assign_from_rk4, model, compute_rotational_control and run methods, using the actual Boost RK4 stepper and command-filter class. The unrelated translational/control-output and logging functions were stubbed; this was not a full controller or ROS executable. The production rotational counterexample changed from 0.6179331361356389 to at most 0.25. Checks also passed for gate-inactive overshoot, unchanged barrier torque hold, all four state blocks, untouched nonadaptive states, flag behavior, bitwise-identical feasible integrated updates and 10,000 repeated completed steps. Eigen heap allocation was disabled during runtime tests.
+
+Gain/configuration files and the controller period match the base commit 98f14ae byte-for-byte. Git diff --check passed. No production ROS/PX4 build, SIL, HIL or flight validation was performed; colcon and ROS are unavailable in this environment.
+
+**Giri's remaining checks:** Run colcon build --packages-select acsl_flight, then the existing 100 Hz SIL workflow. Record the three translational Frobenius norms, three rotational column norms, projection flags, minimum H (including simulator states between ticks), tracking, requested torque and execution time. Continue nonlinear retuning separately. The new projection bounds stored parameters; it does not bound the requested actuator input or certify the vehicle-state constraint.
+
+**Confidence:** The sampled overshoot is reproduced, and the scoped discrete correction passes the stated algebraic and integration checks. **Implemented:** Yes, on the local dev branch for CS-05 parameter containment. Other controllers' FS-028 entries and the plant-barrier qualification remain open.
+
+#### Implemented source diff relative to 98f14ae
+
+Zero-context diff; use git apply --unidiff-zero if applying this excerpt.
+
+~~~diff
+diff --git a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_members.hpp b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_members.hpp
+index 8c426af..4199b1c 100644
+--- a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_members.hpp
++++ b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_members.hpp
+@@ -53,0 +54 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++#include "projection_operator.hpp"           // Parameter projection
+@@ -113,0 +115,6 @@ struct controller_internal_parameters {
++
++    // Fixed metrics for completed parameter steps
++    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_x_tran;
++    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_tran;
++    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_Theta_tran;
++    _projection_operator_::_ball_::DiscreteProjection<9> discrete_projection_Theta_rot;
+diff --git a/src/acsl_flight/include/utils/adaptive_laws/operators/projection_operator.hpp b/src/acsl_flight/include/utils/adaptive_laws/operators/projection_operator.hpp
+index 06d6b89..11406d0 100644
+--- a/src/acsl_flight/include/utils/adaptive_laws/operators/projection_operator.hpp
++++ b/src/acsl_flight/include/utils/adaptive_laws/operators/projection_operator.hpp
+@@ -46,0 +47,2 @@
++#include <cmath>
++#include <limits>
+@@ -129,0 +132,67 @@ namespace _ball_
++/* Project completed parameter steps onto a ball in the Gamma-inverse metric. */
++template <int Rows>
++class DiscreteProjection
++{
++public:
++  // Factor the fixed metric and validate the set once, before control starts.
++  void initialize(const Eigen::Matrix<double, Rows, Rows>& Gamma,
++                  const double x_max, const double epsilon)
++  {
++    if (!std::isfinite(x_max) || !std::isfinite(epsilon)
++        || x_max < 0.0 || epsilon <= 0.0 || !std::isfinite(x_max + epsilon)
++        || !Gamma.allFinite() || !Gamma.isApprox(Gamma.transpose())) {
++      throw std::invalid_argument("Discrete projection requires a finite ball and symmetric positive-definite Gamma.");
++    }
++    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, Rows, Rows>> metric(Gamma);
++    if (metric.info() != Eigen::Success || !metric.eigenvalues().allFinite()
++        || metric.eigenvalues().minCoeff() <= 0.0) {
++      throw std::invalid_argument("Discrete projection requires positive-definite Gamma.");
++    }
++    eigenvectors_ = metric.eigenvectors();
++    relative_eigenvalues_ = metric.eigenvalues() / metric.eigenvalues().minCoeff();
++    radius_squared_ = x_max + epsilon;
++    // Leave a roundoff margin when reconstructing an active boundary projection.
++    boundary_radius_ = std::sqrt(radius_squared_) * (1.0 - 32.0 * std::numeric_limits<double>::epsilon());
++    if (!relative_eigenvalues_.allFinite() || boundary_radius_ <= std::sqrt(x_max)) {
++      throw std::invalid_argument("Discrete projection metric or shell cannot be resolved in double precision.");
++    }
++  }
++
++  template <typename Derived>
++  bool project(Eigen::MatrixBase<Derived>& matrix) const
++  {
++    static_assert(Derived::RowsAtCompileTime == Rows, "The metric and estimate must have the same row count.");
++    if (matrix.squaredNorm() <= radius_squared_) {
++      return false;
++    }
++
++    const Eigen::Matrix<double, Rows, Derived::ColsAtCompileTime> coordinates = eigenvectors_.transpose() * matrix;
++    const Eigen::Array<double, Rows, 1> row_norms_squared = coordinates.rowwise().squaredNorm().array();
++    double upper = coordinates.norm() / boundary_radius_ - 1.0;
++    double lower = upper / relative_eigenvalues_.maxCoeff();
++    // Bracket the multiplier using the extreme eigenvalues; retain the feasible upper endpoint.
++    for (int iteration = 0; iteration < 64; ++iteration) {
++      const double midpoint = std::sqrt(lower) * std::sqrt(upper);
++      if (midpoint <= lower || midpoint >= upper) {
++        break;
++      }
++      const double norm_squared =
++          (row_norms_squared / (1.0 + midpoint * relative_eigenvalues_.array()).square()).sum();
++      if (norm_squared > boundary_radius_ * boundary_radius_) {
++        lower = midpoint;
++      } else {
++        upper = midpoint;
++      }
++    }
++    const Eigen::Matrix<double, Rows, 1> scale = (1.0 + upper * relative_eigenvalues_.array()).inverse().matrix();
++    matrix.derived() = eigenvectors_ * (scale.asDiagonal() * coordinates);
++    return true;
++  }
++
++private:
++  Eigen::Matrix<double, Rows, Rows> eigenvectors_;
++  Eigen::Matrix<double, Rows, 1> relative_eigenvalues_;
++  double radius_squared_;
++  double boundary_radius_;
++};
++
+diff --git a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp
+index f10035e..d9f3653 100644
+--- a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp
++++ b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp
+@@ -230,0 +231,10 @@ void backstepping_geometric::init() {
++  // Prepare the metrics for finite-step parameter containment.
++  cip.discrete_projection_x_tran.initialize(cip.Gamma_x_tran,
++      cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational);
++  cip.discrete_projection_r_tran.initialize(cip.Gamma_r_tran,
++      cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational);
++  cip.discrete_projection_Theta_tran.initialize(cip.Gamma_Theta_tran,
++      cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational);
++  cip.discrete_projection_Theta_rot.initialize(cip.Gamma_adap,
++      cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational);
++
+@@ -561,0 +572,2 @@ void backstepping_geometric::compute_rotational_control()
++    cim.proj_op_activated_Theta_hat_rotational = false;
++
+@@ -700,0 +713,23 @@ void backstepping_geometric::run(const double time_step_rk4_) {
++  // Project the adaptive tail of y before these estimates are used on the next tick.
++  int index = NSI - csm.K_hat_x_tran.size() - csm.K_hat_r_tran.size()
++                  - csm.Theta_hat_tran.size() - csm.Theta_hat_rot.size();
++  Eigen::Map<decltype(csm.K_hat_x_tran)> K_hat_x_next(y.data() + index);
++  index += csm.K_hat_x_tran.size();
++  Eigen::Map<decltype(csm.K_hat_r_tran)> K_hat_r_next(y.data() + index);
++  index += csm.K_hat_r_tran.size();
++  Eigen::Map<decltype(csm.Theta_hat_tran)> Theta_hat_tran_next(y.data() + index);
++  index += csm.Theta_hat_tran.size();
++  Eigen::Map<decltype(csm.Theta_hat_rot)> Theta_hat_rot_next(y.data() + index);
++
++  cim.proj_op_activated_K_hat_x_translational = cip.discrete_projection_x_tran.project(K_hat_x_next)
++      || cim.proj_op_activated_K_hat_x_translational;
++  cim.proj_op_activated_K_hat_r_translational = cip.discrete_projection_r_tran.project(K_hat_r_next)
++      || cim.proj_op_activated_K_hat_r_translational;
++  cim.proj_op_activated_Theta_hat_translational = cip.discrete_projection_Theta_tran.project(Theta_hat_tran_next)
++      || cim.proj_op_activated_Theta_hat_translational;
++  for (int column = 0; column < Theta_hat_rot_next.cols(); ++column) {
++    auto theta_next = Theta_hat_rot_next.col(column);
++    cim.proj_op_activated_Theta_hat_rotational = cip.discrete_projection_Theta_rot.project(theta_next)
++        || cim.proj_op_activated_Theta_hat_rotational;
++  }
++
+~~~
 
 ### FS-032 — matching and uncertainty assumptions
 

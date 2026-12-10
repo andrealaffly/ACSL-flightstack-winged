@@ -228,6 +228,16 @@ void backstepping_geometric::init() {
   y.fill(0.0);
   dy.fill(0.0);
 
+  // Prepare the metrics for finite-step parameter containment.
+  cip.discrete_projection_x_tran.initialize(cip.Gamma_x_tran,
+      cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational);
+  cip.discrete_projection_r_tran.initialize(cip.Gamma_r_tran,
+      cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational);
+  cip.discrete_projection_Theta_tran.initialize(cip.Gamma_Theta_tran,
+      cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational);
+  cip.discrete_projection_Theta_rot.initialize(cip.Gamma_adap,
+      cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational);
+
   // Command filters
   cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
   cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
@@ -559,6 +569,8 @@ void backstepping_geometric::compute_u1_R_d()
 // Compute the rotational control
 void backstepping_geometric::compute_rotational_control()
 {
+    cim.proj_op_activated_Theta_hat_rotational = false;
+
     // Attitude error Q = R_d^T R and its logarithm phi = Log(Q)
     // Virtual angular velocity alpha = Q^T Omega_d - kappa * phi, and angular velocity error s = omega - alpha
     cim.Q_backstepping = cim.R_d.transpose() * cim.Rji;
@@ -697,6 +709,29 @@ void backstepping_geometric::run(const double time_step_rk4_) {
   // 7. Do the integration
   rk4.do_step(boost::bind(&backstepping_geometric::model, this, bph::_1, bph::_2, bph::_3),
               y, cim.t, time_step_rk4_);
+
+  // Project the adaptive tail of y before these estimates are used on the next tick.
+  int index = NSI - csm.K_hat_x_tran.size() - csm.K_hat_r_tran.size()
+                  - csm.Theta_hat_tran.size() - csm.Theta_hat_rot.size();
+  Eigen::Map<decltype(csm.K_hat_x_tran)> K_hat_x_next(y.data() + index);
+  index += csm.K_hat_x_tran.size();
+  Eigen::Map<decltype(csm.K_hat_r_tran)> K_hat_r_next(y.data() + index);
+  index += csm.K_hat_r_tran.size();
+  Eigen::Map<decltype(csm.Theta_hat_tran)> Theta_hat_tran_next(y.data() + index);
+  index += csm.Theta_hat_tran.size();
+  Eigen::Map<decltype(csm.Theta_hat_rot)> Theta_hat_rot_next(y.data() + index);
+
+  cim.proj_op_activated_K_hat_x_translational = cip.discrete_projection_x_tran.project(K_hat_x_next)
+      || cim.proj_op_activated_K_hat_x_translational;
+  cim.proj_op_activated_K_hat_r_translational = cip.discrete_projection_r_tran.project(K_hat_r_next)
+      || cim.proj_op_activated_K_hat_r_translational;
+  cim.proj_op_activated_Theta_hat_translational = cip.discrete_projection_Theta_tran.project(Theta_hat_tran_next)
+      || cim.proj_op_activated_Theta_hat_translational;
+  for (int column = 0; column < Theta_hat_rot_next.cols(); ++column) {
+    auto theta_next = Theta_hat_rot_next.col(column);
+    cim.proj_op_activated_Theta_hat_rotational = cip.discrete_projection_Theta_rot.project(theta_next)
+        || cim.proj_op_activated_Theta_hat_rotational;
+  }
 
   // Capture the time after the execution of the controller
   cim.alg_end_time = std::chrono::high_resolution_clock::now();
