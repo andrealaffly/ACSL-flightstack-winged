@@ -2,7 +2,7 @@
 
 Base: `dev` at `d229b06c29bf49a2527c715cb2616d2b29cc4df2`. Repository: `andrealaffly/ACSL-flightstack-winged`. This round proposes three alternatives: single-layer direct quaternion MRAC, both-loop two-layer MRAC, and a Theorem 10.2 outer-loop version; it does not reopen Giri's historical status rows.
 
-**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction and the subsequently authorized [WNG-005 airflow-table fix](#wng-005-authorized-implementation-and-comments-for-giri), reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. Comments throughout the current increment explain the implementation for Giri. The earlier sections retain their historical bases.
+**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction and the subsequently authorized [WNG-005 airflow-table fix](#wng-005-authorized-implementation-and-comments-for-giri) and [FS-028 completed-step containment](#fs-028-qrbp-completed-step-parameter-containment), reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. Comments throughout the current increment explain the implementation for Giri. The earlier sections retain their historical bases.
 
 ## YAW-06 / CS-02, CS-03, CS-08, CS-10: direct hybrid MRAC replacement
 
@@ -1287,7 +1287,7 @@ The regressor correction changes the four MRAC_OMEGA implementation/configuratio
 
 ### 8. Other Euler issues reported for joint decision
 
-Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following table records that initial report. WNG-005 was later authorized and implemented as documented in [the update below](#wng-005-authorized-implementation-and-comments-for-giri); the other entries remain reported only. Existing identifiers are retained; the only new issue is WNG-005 below.
+Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following table records that initial report. WNG-005 and FS-028 were later authorized and implemented as documented in [the airflow update](#wng-005-authorized-implementation-and-comments-for-giri) and [the parameter-containment update](#fs-028-qrbp-completed-step-parameter-containment); the other entries remain reported only. Existing identifiers are retained; the only new issue is WNG-005 below.
 
 | Issue | Evidence and classification | Decision still needed |
 |---|---|---|
@@ -1968,4 +1968,365 @@ code=code.replace('BOUNDARIES','{'+','.join(str(d) for d in degrees)+'}')
 deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
 subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-I'+str(out),'-I'+str(aero.parent),str(out/'check.cpp'),'-o',str(out/'check')],check=True)
 subprocess.run([str(out/'check')],check=True)
+```
+
+
+## FS-028 QRBP completed-step parameter containment
+
+**Severity:** High for a claim of guaranteed parameter containment. This is a numerical implementation defect, not evidence of an observed flight instability.
+
+**Authorization and implementation:** On December 10, 2026 (America/New_York), Dr. L'Afflitto instructed: “Go ahead and implement FS-028 for QRBP MRAC_OMEGA. Make sure the changes are duly commented for Giri’s review and update the audit documentation.” Individual message times are not supplied. Implemented locally on dev, starting from `a950269`. This is a scoped extension of the completed CS-05 correction. The shared projection helper and other controllers are unchanged; the original audit register rows/statuses remain intact.
+
+**Location:** `MRAC_OMEGA.cpp::init()` initializes six fixed metrics; `MRAC_OMEGA.cpp::run()` corrects the completed buffer after `rk54.do_step()`. `MRAC_OMEGA_members.hpp` declares the six fixed-size objects and describes the matrix sets. These are the only two production files changed in this follow-up.
+
+**Problem and concrete case:** The continuous operator limits a derivative, whereas the held 0.01 s update can still cross the outer parameter ball. With one estimate entry 0.24 and its raw derivative 12.25, the current operator yields 1.500625; the candidate becomes 0.25500625, outside the configured radius 0.25. A tangential derivative can also escape after integration although its instantaneous outward component is zero. Re-evaluating or retaining the continuous operator alone does not enforce the completed-step bound.
+
+**Implemented handling:** With projection enabled, compute the existing update, then project each completed matrix in the Gamma-inverse metric:
+
+$$
+Z_k=\widehat M_k+hD_k,\qquad h=0.01,
+\qquad r_M=\sqrt{x_{\max,M}+\epsilon_M},
+$$
+
+$$
+\widehat M_{k+1}
+=\underset{\|X\|_F\le r_M}{\operatorname{argmin}}
+\;\frac12\operatorname{tr}\!\left[(X-Z_k)^\top\Gamma_M^{-1}(X-Z_k)\right].
+$$
+
+Here $D_k$ includes the existing adaptive law, leakage, dead zone and continuous projection. The production `model()` uses held derivatives; the integration scheme and 100 Hz period are retained. A feasible candidate is unchanged. Each set is one ball for the entire matrix, not three independent column balls. The six existing outer radii are 0.25 and inner radii are 0.15; no gain or bound is retuned.
+
+| Estimate | Shape | Row metric | Zero-based buffer slots |
+|---|---|---|---|
+| $\widehat K_{x,\mathrm{tran}}$ | 6 by 3 | `Gamma_x_tran` | 22–39 |
+| $\widehat K_{r,\mathrm{tran}}$ | 3 by 3 | `Gamma_r_tran` | 40–48 |
+| $\widehat\Theta_{\mathrm{tran}}$ | 12 by 3 | `Gamma_Theta_tran` | 49–84 |
+| $\widehat K_{x,\mathrm{rot}}$ | 3 by 3 | `Gamma_x_rot` | 94–102 |
+| $\widehat K_{r,\mathrm{rot}}$ | 3 by 3 | `Gamma_r_rot` | 103–111 |
+| $\widehat\Theta_{\mathrm{rot}}$ | 12 by 3 | `Gamma_Theta_rot` | 112–147 |
+
+The implementation maps these regions of `y` directly and skips the nine rotational integral/reference entries at 85–93. Prefix states 0–21 also retain their ordinary integrated updates. `assign_from_rk4()` reads the corrected estimates on the next tick. The buffer remains 148 states. The existing `USE_PROJECTION_OPERATOR` switch, currently true, controls both metric initialization and completed-step correction. When false, no projector is initialized or called and the legacy candidates are retained.
+
+**Derivation and numerical implementation:** For an active constraint, stationarity gives
+
+$$
+\Gamma_M^{-1}(X-Z_k)+\lambda X=0,
+\qquad X=(I+\lambda\Gamma_M)^{-1}Z_k,\qquad \lambda\ge0.
+$$
+
+The existing `_ball_::DiscreteProjection` evaluates this using an eigenbasis factored at initialization and a bounded scalar search. It retains a feasible endpoint and includes its existing inward roundoff margin for an active boundary. No new solver or runtime matrix inverse is introduced. Startup uses the helper's existing checks for finite valid radii and symmetric positive-definite gains; invalid settings are rejected before control begins. These checks are skipped when projection is disabled.
+
+For any fixed $M^\star$ in the inner ball, the exact metric projection satisfies
+
+$$
+\|X-M^\star\|_{\Gamma_M^{-1},F}^2
+\le \|Z_k-M^\star\|_{\Gamma_M^{-1},F}^2
+-\|Z_k-X\|_{\Gamma_M^{-1},F}^2,
+\qquad
+\|E\|_{\Gamma^{-1},F}^2=\operatorname{tr}(E^\top\Gamma^{-1}E).
+$$
+
+The inner ball remains inside the numerically inset boundary. The implementation approximates the minimizer to floating-point precision; overflow/non-finite arithmetic is not covered by this statement. This comparison is against the same uncorrected candidate. It does not prove a decrease relative to the preceding tick, establish that the ideal gains lie inside the configured sets, or supply the full uncertain-inertia/cascade Lyapunov argument. FS-032 and continuous-projection WNG-003 remain separate. No vehicle-state or attitude constraint is introduced.
+
+**Comments and logging for Giri:** Source comments explain the metric initialization, whole-matrix geometry, row dimensions, column-major buffer maps, skipped states and projection-call ordering. Existing activity flags become the OR of continuous and completed-step activation; `project()` is evaluated first so an already-true flag cannot suppress the correction. No CSV column is added. The existing logger still records current-tick `csm` estimates; the corrected buffer supplies the next tick, while the activity flag can report the completed update. The audit history and proof qualifications are recorded here rather than in code comments.
+
+**Verification:** The dedicated extracted-production harness passed **576,190 checks with projection enabled** and **540,172 with it disabled**. It covers the recorded overshoot, tangential crossing, a candidate whose columns individually fit but whose whole-matrix norm exceeds the bound, 2,000 randomized sets of all six matrices with distinct bounds/full SPD gains (9,000 active matrices), and 10,000 repeated updates in each mode. It checks the weighted energy inequality, feasible-candidate byte preservation, flags, all 31 nonadaptive buffer entries, next-tick copies and the order of integration/projection/log calls. The largest normalized weighted-optimality residual was $5.39\times10^{-15}$. Invalid-metric startup checks exercise each of the six bindings and verify the disabled path skips them.
+
+The harness compiles the actual parameter/member definitions, parameter reader, new startup block, `run()`, `model()`, buffer-copy helpers and shared projection implementation. Unchanged aerodynamic/control computations and the logging sink are stubbed; Boost storage is represented by `std::array` and its driver by the held-derivative step. It is an adapter/parameter test, not a full controller simulation or production Boost/ROS build. Both modes compile with `-Wall -Wextra -Werror -pedantic` and undefined-behavior sanitization. Eigen runtime allocation is disabled during all step checks. The earlier regressor harness was rebuilt against this tree and again passed **44,162 checks**, including 654 active projection cases and 259 CSV fields.
+
+A source-token comparison confirms that removing the two added projection blocks restores the previous controller expressions exactly. Only the two authorized QRBP source files change; gains, shared helper, adaptive derivative laws, packing methods, filters, attitude law, actuator policy and integration rate are preserved. The code retains concise purpose/layout comments throughout.
+
+**Runtime cost and remaining acceptance:** An inactive matrix needs its squared-norm check. An active matrix uses fixed-size Eigen products and at most 64 scalar-search iterations in the existing helper; at most six matrices are processed per tick. All factorizations occur at startup. There is no heap allocation, new runtime validator, abort or new dependency in the added control-loop path. Giri should review the mapped buffer layout and combined flag semantics, run `colcon build --packages-select acsl_flight`, check target timing at 100 Hz, and perform the relevant SIL/HIL/flight acceptance. Those production checks remain unperformed because ROS/colcon are unavailable here. No remote push or message to Giri was performed.
+
+### Implemented FS-028 source diff relative to a950269
+
+This zero-context display omits trailing whitespace. Use the cumulative handoff bundle/patch for application.
+
+```diff
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+index 7b8fdff..14cb87d 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+@@ -53,0 +54 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
++#include "projection_operator.hpp"           // Completed-step parameter projection
+@@ -141 +142 @@ struct controller_internal_paramters
+-    // Ellipsoid projection operator
++    // Whole-matrix balls: inner radius sqrt(x_max), outer radius sqrt(x_max + epsilon).
+@@ -158,0 +160,9 @@ struct controller_internal_paramters
++
++    // Cached Gamma-inverse metrics for completed steps, with one Frobenius ball per matrix.
++    // Template dimensions count parameter rows; each estimate has three output columns.
++    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_x_tran;
++    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_tran;
++    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_tran;
++    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_x_rot;
++    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_rot;
++    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_rot;
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+index 7f704ef..ceaa62b 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+@@ -148,0 +149,18 @@ void mrac_omega::init() {
++	// Factor each fixed adaptive metric before control starts. The completed-step
++	// correction uses the same whole-matrix ball and switch as derivative projection.
++	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
++	{
++		cip.discrete_projection_x_tran.initialize(cip.Gamma_x_tran,
++			cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational);
++		cip.discrete_projection_r_tran.initialize(cip.Gamma_r_tran,
++			cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational);
++		cip.discrete_projection_Theta_tran.initialize(cip.Gamma_Theta_tran,
++			cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational);
++		cip.discrete_projection_x_rot.initialize(cip.Gamma_x_rot,
++			cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational);
++		cip.discrete_projection_r_rot.initialize(cip.Gamma_r_rot,
++			cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational);
++		cip.discrete_projection_Theta_rot.initialize(cip.Gamma_Theta_rot,
++			cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational);
++	}
++
+@@ -664,0 +683,39 @@ void mrac_omega::run(const double time_step_rk4_) {
++
++	// Contain the completed parameter steps in y before the next update reads them.
++	// Each map preserves the column-major packing used by assign_from_rk4().
++	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
++	{
++		int index = NSI - csm.K_hat_x_tran.size() - csm.K_hat_r_tran.size()
++			- csm.Theta_hat_tran.size() - csm.e_rot_omega_ref_I.size()
++			- csm.e_rot_eta_I.size() - csm.omega_rot_ref.size()
++			- csm.K_hat_x_rot.size() - csm.K_hat_r_rot.size() - csm.Theta_hat_rot.size();
++		Eigen::Map<decltype(csm.K_hat_x_tran)> K_hat_x_next(y.data() + index);
++		index += csm.K_hat_x_tran.size();
++		Eigen::Map<decltype(csm.K_hat_r_tran)> K_hat_r_next(y.data() + index);
++		index += csm.K_hat_r_tran.size();
++		Eigen::Map<decltype(csm.Theta_hat_tran)> Theta_hat_tran_next(y.data() + index);
++
++		// Skip the rotational integral and reference states between the adaptive blocks.
++		index += csm.Theta_hat_tran.size() + csm.e_rot_omega_ref_I.size()
++			+ csm.e_rot_eta_I.size() + csm.omega_rot_ref.size();
++		Eigen::Map<decltype(csm.K_hat_x_rot)> K_hat_x_rot_next(y.data() + index);
++		index += csm.K_hat_x_rot.size();
++		Eigen::Map<decltype(csm.K_hat_r_rot)> K_hat_r_rot_next(y.data() + index);
++		index += csm.K_hat_r_rot.size();
++		Eigen::Map<decltype(csm.Theta_hat_rot)> Theta_hat_rot_next(y.data() + index);
++
++		// Preserve continuous-projection activity while also reporting step corrections.
++		// Invoke project first so an existing activity flag cannot skip containment.
++		cim.proj_op_activated_K_hat_x_translational = cip.discrete_projection_x_tran.project(K_hat_x_next)
++			|| cim.proj_op_activated_K_hat_x_translational;
++		cim.proj_op_activated_K_hat_r_translational = cip.discrete_projection_r_tran.project(K_hat_r_next)
++			|| cim.proj_op_activated_K_hat_r_translational;
++		cim.proj_op_activated_Theta_hat_translational = cip.discrete_projection_Theta_tran.project(Theta_hat_tran_next)
++			|| cim.proj_op_activated_Theta_hat_translational;
++		cim.proj_op_activated_K_hat_x_rotational = cip.discrete_projection_x_rot.project(K_hat_x_rot_next)
++			|| cim.proj_op_activated_K_hat_x_rotational;
++		cim.proj_op_activated_K_hat_r_rotational = cip.discrete_projection_r_rot.project(K_hat_r_rot_next)
++			|| cim.proj_op_activated_K_hat_r_rotational;
++		cim.proj_op_activated_Theta_hat_rotational = cip.discrete_projection_Theta_rot.project(Theta_hat_rot_next)
++			|| cim.proj_op_activated_Theta_hat_rotational;
++	}
+```
+
+### Reproduce the QRBP FS-028 checks
+
+Save this as `check_fs028_qrbp.py` outside the repository and run `python check_fs028_qrbp.py /absolute/path/to/patched/checkout`. The checkout needs its existing Eigen/JSON dependencies and a C++17 compiler. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script builds enabled/disabled fixtures beside itself without changing the repository. Its stated substitutions delimit the host evidence; it does not claim a production build.
+
+```python
+from pathlib import Path
+import re, subprocess, sys
+
+root = Path(sys.argv[1]).resolve()
+out = Path(__file__).resolve().parent / 'fs028_qrbp_validation'
+out.mkdir(exist_ok=True)
+inc = root / 'src/acsl_flight/include'
+rel = Path('control/platforms/qrbp/control_algorithms/MRAC_OMEGA')
+source = (root / 'src/acsl_flight/src' / rel / 'MRAC_OMEGA.cpp').read_text()
+
+def fn(s, token):
+    i = s.index(token); start = s.index('{', i); end = start + 1; depth = 1
+    while depth:
+        depth += (s[end] == '{') - (s[end] == '}'); end += 1
+    return s[i:end]
+
+helper = (inc / 'utils/flightstack_helpers/helper_functions.hpp').read_text()
+helpers = '\n'.join(fn(helper, token) for token in [
+    'template<typename Scalar, int Rows, int Cols>\n    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix',
+    'template<typename T, int Rows, int Cols, std::size_t N>\n    inline void assignElementsToDxdt',
+    'template<typename T, int Rows, int Cols, std::size_t N>\n    inline void assignElementsToMembers'])
+aero = (inc / 'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp').read_text()
+types = 'namespace _qrbp_ {\n' + '\n'.join(fn(aero, 'struct ' + n) + ';' for n in ['AeroStates', 'AeroCoeff', 'AeroDynamicMembers']) + '\n}\n'
+members = (inc / rel / 'MRAC_OMEGA_members.hpp').read_text()
+members = re.sub(r'#include "(?:qrbp|aero_qrbp)\.hpp"[^\n]*', '', members)
+methods = '\n'.join(fn(source, 'void mrac_omega::' + n).replace('mrac_omega::', 'Harness::') for n in ['read_params', 'assign_from_rk4', 'model', 'run'])
+init = fn(source, 'void mrac_omega::init()')
+startup = fn(init, 'if constexpr (_config_param_::USE_PROJECTION_OPERATOR)')
+assert startup.count('.initialize(') == 6
+nsi = int(re.search(r'#define NSI (\d+)', (inc / rel / 'MRAC_OMEGA.hpp').read_text()).group(1))
+assert nsi == 148
+run = fn(source, 'void mrac_omega::run(')
+assert run.index('rk54.do_step') < run.index('discrete_projection_x_tran.project') < run.index('logger.logLogData')
+assert run.count('.project(') == 6
+(out / 'boost').mkdir(exist_ok=True)
+(out / 'boost/array.hpp').write_text('#pragma once\n#include <array>\nnamespace boost {template<class T,std::size_t N>using array=std::array<T,N>;}\n')
+code = r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#define EIGEN_INITIALIZE_MATRICES_BY_ZERO
+#include <Eigen/Dense>
+#include <nlohmann/json.hpp>
+#include <boost/array.hpp>
+#include <fstream>
+#include <iostream>
+#include <random>
+#include <chrono>
+#include <cstring>
+#include <stdexcept>
+#include "projection_operator.hpp"
+using namespace Eigen;
+namespace _config_param_ {constexpr bool USE_PROJECTION_OPERATOR=PROJECTION_ENABLED;}
+namespace bph {constexpr int _1=1,_2=2,_3=3;}
+namespace boost {template<class F,class T>auto bind(F member,T* object,int,int,int){
+ return [member,object](const auto& y,auto& dy,double t){(object->*member)(y,dy,t);};}}
+template<class T,std::size_t N>using rk4_array=boost::array<T,N>;
+''' + helpers + '\n' + types + members + r'''
+using namespace _qrbp_;using namespace _qrbp_::_mrac_omega_;
+constexpr int NSI=148;
+using State=rk4_array<double,NSI>;
+// Model() holds its derivatives; this driver exercises the resulting exact held-step algebra.
+struct HeldStep {int calls=0;template<class F>void do_step(F model,State& y,double t,double dt){
+ ++calls;State dy{};model(y,dy,t);for(int i=0;i<NSI;++i)y[i]+=dt*dy[i];}};
+struct Logger {State* state=nullptr;State seen{};int calls=0;
+ void logLogData(){seen=*state;++calls;}};
+// Aerodynamics/control calculations are unchanged and outside this adapter fixture.
+AeroDynamicMembers compute_aero_forces_moments(const AeroStates&,const AeroCoeff&,const Matrix3d&,const Matrix3d&){return {};}
+struct Harness {
+ controller_internal_paramters cip{};controller_internal_members cim{};controller_integrated_state_members csm{};
+ State y{},dy{};HeldStep rk54;Logger logger{&y,{},0};
+ void read_params(const std::string&);void assign_from_rk4();void model(const State&,State&,double);void run(double);
+ void initialize_projection(){STARTUP}
+ void compute_outer_loop_regressor(){} void compute_translational_control_in_I(){} void compute_u1_eta_d(){}
+ void compute_innner_loop_regressor(){} void compute_rotational_control(){} void compute_normalized_thrusts(){}
+ void debug2terminal(){}
+};
+''' + methods + r'''
+int checks=0,active=0;double worst_kkt=0;
+void check(bool ok,const char* msg){++checks;if(!ok)throw std::runtime_error(msg);}
+template<class F>void each(Harness& h,F&& f){
+#define BLOCK(M,G,S,O,FLAG,DOT) {Map<decltype(h.csm.M)> value(h.y.data()+O);f(value,h.cip.G,h.cip.projection_x_max_##S,h.cip.projection_epsilon_##S,h.cim.FLAG,h.cim.DOT,h.csm.M,O);}
+ BLOCK(K_hat_x_tran,Gamma_x_tran,x_translational,22,proj_op_activated_K_hat_x_translational,K_hat_x_tran_dot)
+ BLOCK(K_hat_r_tran,Gamma_r_tran,r_translational,40,proj_op_activated_K_hat_r_translational,K_hat_r_tran_dot)
+ BLOCK(Theta_hat_tran,Gamma_Theta_tran,Theta_translational,49,proj_op_activated_Theta_hat_translational,Theta_hat_tran_dot)
+ BLOCK(K_hat_x_rot,Gamma_x_rot,x_rotational,94,proj_op_activated_K_hat_x_rotational,K_hat_x_rot_dot)
+ BLOCK(K_hat_r_rot,Gamma_r_rot,r_rotational,103,proj_op_activated_K_hat_r_rotational,K_hat_r_rot_dot)
+ BLOCK(Theta_hat_rot,Gamma_Theta_rot,Theta_rotational,112,proj_op_activated_Theta_hat_rotational,Theta_hat_rot_dot)
+#undef BLOCK
+}
+bool adaptive(int i){return (i>=22&&i<85)||(i>=94&&i<148);}
+void prepare(Harness& h){
+ h.cim.e_tran_pos.setConstant(.1);h.cim.e_tran_pos_ref.setConstant(.2);h.cim.x_tran_ref_dot.setConstant(.3);
+ h.cim.e_rot_omega_ref.setConstant(.4);h.cim.e_rot_eta.setConstant(.5);h.cim.omega_rot_ref_dot.setConstant(.6);
+ for(auto f:{&h.cim.filter_roll_d,&h.cim.filter_pitch_d,&h.cim.filter_omega_x_d,&h.cim.filter_omega_y_d,&h.cim.filter_omega_z_d}){
+  Matrix2d a;a<<0,1,-4,-3;f->setMatrices(a,Vector2d(0,4),RowVector2d(0,1));
+ }
+}
+State advance(Harness& h){
+ h.assign_from_rk4();State derivative{},candidate=h.y;h.model(h.y,derivative,h.cim.t);
+ for(int i=0;i<NSI;++i)candidate[i]+=.01*derivative[i];
+ const int steps=h.rk54.calls,logs=h.logger.calls;h.cim.alg_start_time=std::chrono::high_resolution_clock::now();
+ h.run(.01);check(h.rk54.calls==steps+1&&h.logger.calls==logs+1,"one integration and log per tick");
+ check(h.logger.seen==h.y,"projection precedes log call");
+ for(int i=0;i<NSI;++i)if(!adaptive(i))check(h.y[i]==candidate[i],"nonadaptive integrated state preserved");
+ h.assign_from_rk4();
+ each(h,[&](auto& x,auto&,double,double,bool&,auto&,auto& stored,int){check(x==stored,"next update reads corrected buffer");});
+ return candidate;
+}
+int main(int argc,char**argv){
+ if(argc!=2)return 2;
+ Harness h;h.read_params(argv[1]);h.initialize_projection();prepare(h);
+ static_assert(decltype(h.csm.Theta_hat_tran)::RowsAtCompileTime==12);
+ Eigen::internal::set_is_malloc_allowed(false);
+ // Reproduce the recorded overshoot, a tangential crossing and a whole-matrix crossing.
+ for(int scenario=0;scenario<3;++scenario){
+  h.y.fill(0.);
+  each(h,[&](auto& x,auto&,double a,double eps,bool& flag,auto& d,auto&,int){
+   d.setZero();flag=false;
+   if(scenario==0){x(0,0)=.24;d(0,0)=12.25;
+    auto projected=_projection_operator_::_ball_::projectionMatrix(x,d,a,eps);d=projected.projected_matrix;flag=projected.projection_operator_activated;
+    check(std::abs(d(0,0)-1.500625)<1e-12,"continuous overshoot derivative");
+   }else if(scenario==1){x(0,0)=.25;d(1,0)=1.;
+    auto projected=_projection_operator_::_ball_::projectionMatrix(x,d,a,eps);d=projected.projected_matrix;
+    check(!projected.projection_operator_activated,"tangential derivative passes through");
+   }else{d.row(0).setConstant(20.);}
+  });
+  const State candidate=advance(h);
+  each(h,[&](auto& x,auto&,double a,double eps,bool& flag,auto&,auto&,int offset){
+   using M=typename std::decay_t<decltype(x)>::PlainObject;Map<const M> z(candidate.data()+offset);
+   check(z.norm()>.25,"counterexample escapes before step projection");
+   if constexpr(PROJECTION_ENABLED){check(x.squaredNorm()<=a+eps,"counterexample contained");check(flag,"step activity reported");}
+   else check(x==z,"disabled switch preserves candidate");
+  });
+ }
+ Eigen::internal::set_is_malloc_allowed(true);
+ std::srand(281210);std::mt19937 gen(281210);std::uniform_real_distribution<double> u(0.,1.);
+ for(int sample=0;sample<2000;++sample){
+  for(int i=0;i<NSI;++i)h.y[i]=10.+.001*i;
+  int block=0;
+  each(h,[&](auto& x,auto& gamma,double& a,double& eps,bool& flag,auto& d,auto&,int){
+   using G=std::decay_t<decltype(gamma)>;using M=typename std::decay_t<decltype(x)>::PlainObject;
+   const G seed=G::Random();gamma=seed*seed.transpose()+.2*G::Identity();
+   const double radius=.13+.025*block++;a=.36*radius*radius;eps=radius*radius-a;
+   x.setRandom();x*=.95*radius/x.norm();M z=M::Random();z*=(sample%4==0?.7:1.1+4*u(gen))*radius/z.norm();
+   d=(z-x)/.01;flag=(sample%3==0);
+  });
+  h.initialize_projection();Eigen::internal::set_is_malloc_allowed(false);
+  const State candidate=advance(h);
+  each(h,[&](auto& x,auto& gamma,double a,double eps,bool& flag,auto&,auto&,int offset){
+   using M=typename std::decay_t<decltype(x)>::PlainObject;
+   const M z=Map<const M>(candidate.data()+offset);
+   if constexpr(PROJECTION_ENABLED){
+    const bool outside=z.squaredNorm()>a+eps;active+=outside;
+    check(x.squaredNorm()<=a+eps,"random matrix containment");check(flag==(outside||sample%3==0),"combined activity flag");
+    if(!outside)check(std::memcmp(x.data(),z.data(),sizeof(double)*x.size())==0,"feasible candidate unchanged bitwise");
+    const auto solver=gamma.ldlt();M ideal=M::Random();ideal*=.8*std::sqrt(a)/ideal.norm();
+    const M before=z-ideal,after=x-ideal,difference=z-x;
+    const double wb=before.cwiseProduct(solver.solve(before)).sum();
+    const double wa=after.cwiseProduct(solver.solve(after)).sum();
+    const double correction=difference.cwiseProduct(solver.solve(difference)).sum();
+    check(wa<=wb-correction+2e-11*(1+wb),"weighted parameter-energy inequality");
+    if(outside){const M normal=solver.solve(difference);const double lambda=normal.cwiseProduct(x).sum()/x.squaredNorm();
+     const double residual=(normal-lambda*x).norm()/(1+normal.norm());worst_kkt=std::max(worst_kkt,residual);
+     check(lambda>=0&&residual<2e-11,"weighted optimality with full SPD gain");
+    }
+   }else check(std::memcmp(x.data(),z.data(),sizeof(double)*x.size())==0,"disabled path preserves all parameter bytes");
+  });
+  Eigen::internal::set_is_malloc_allowed(true);
+ }
+ // Persistent excitation of every stored block at the shipped 100 Hz step.
+ h.read_params(argv[1]);h.initialize_projection();h.y.fill(0.);Eigen::internal::set_is_malloc_allowed(false);
+ for(int k=0;k<10000;++k){
+  each(h,[&](auto&,auto&,double,double,bool& flag,auto& d,auto&,int){d.setRandom();d*=30.;flag=k%2==0;});
+  const State candidate=advance(h);
+  each(h,[&](auto& x,auto&,double a,double eps,bool&,auto&,auto&,int offset){
+   if constexpr(PROJECTION_ENABLED)check(x.squaredNorm()<=a+eps,"repeated-step containment");
+   else {using M=typename std::decay_t<decltype(x)>::PlainObject;check(x==Map<const M>(candidate.data()+offset),"disabled repeated-step behavior");}
+  });
+ }
+ Eigen::internal::set_is_malloc_allowed(true);
+ // The reused startup validation applies only when projection is enabled.
+ for(int bad=0;bad<6;++bad){h.read_params(argv[1]);int block=0;
+  each(h,[&](auto&,auto& gamma,double&,double&,bool&,auto&,auto&,int){if(block++==bad)gamma.setZero();});
+  bool rejected=false;try{h.initialize_projection();}catch(const std::invalid_argument&){rejected=true;}
+  check(rejected==bool(PROJECTION_ENABLED),"startup metric validation follows projection switch");
+ }
+ check(!PROJECTION_ENABLED||active>0,"active randomized cases covered");
+ std::cout<<"PASS enabled="<<PROJECTION_ENABLED<<": "<<checks<<" checks, "<<active<<" random active matrices, max KKT residual "<<worst_kkt<<", 10000 repeated steps\n";
+}
+'''
+code = code.replace('STARTUP', startup)
+(out / 'check.cpp').write_text(code)
+deps = Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc / 'utils'
+for enabled in [1, 0]:
+    binary = out / ('check_enabled' if enabled else 'check_disabled')
+    command = ['g++', '-std=c++17', '-O1', '-g0', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=undefined', '-fno-sanitize-recover=all', '-DPROJECTION_ENABLED='+str(enabled), '-isystem', str(deps/'eigen'), '-isystem', str(deps/'json/single_include'), '-I'+str(out), '-I'+str(inc/'utils/flightstack_helpers'), '-I'+str(inc/'utils/adaptive_laws/operators'), str(out/'check.cpp'), '-o', str(binary)]
+    subprocess.run(command, check=True)
+    subprocess.run([str(binary), str(root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json')], check=True)
 ```

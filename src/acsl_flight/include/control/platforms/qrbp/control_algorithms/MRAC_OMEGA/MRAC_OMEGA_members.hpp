@@ -51,6 +51,7 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
 
 #include "Eigen/Dense"
 #include "command_filter.hpp"                // Command filters
+#include "projection_operator.hpp"           // Completed-step parameter projection
 #include <chrono>
 #include "qrbp.hpp"                         // Header file for vehicle specific information and some other functions
 #include "aero_qrbp.hpp"                    // Header file for aerodynamic specific information and some other functions
@@ -138,7 +139,7 @@ struct controller_internal_paramters
     double sigma_r_rotational;
     double sigma_Theta_rotational;
 
-    // Ellipsoid projection operator
+    // Whole-matrix balls: inner radius sqrt(x_max), outer radius sqrt(x_max + epsilon).
     double projection_x_max_x_translational; 
     double projection_epsilon_x_translational;
 
@@ -156,6 +157,15 @@ struct controller_internal_paramters
 
     double projection_x_max_Theta_rotational;
     double projection_epsilon_Theta_rotational;    
+
+    // Cached Gamma-inverse metrics for completed steps, with one Frobenius ball per matrix.
+    // Template dimensions count parameter rows; each estimate has three output columns.
+    _projection_operator_::_ball_::DiscreteProjection<6> discrete_projection_x_tran;
+    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_tran;
+    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_tran;
+    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_x_rot;
+    _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_rot;
+    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_rot;
 };
 
 // Structure for all the aerodynamic members of the controller

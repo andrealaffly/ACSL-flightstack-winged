@@ -146,6 +146,24 @@ void mrac_omega::init() {
 	y.fill(0.0);
 	dy.fill(0.0);
 
+	// Factor each fixed adaptive metric before control starts. The completed-step
+	// correction uses the same whole-matrix ball and switch as derivative projection.
+	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
+	{
+		cip.discrete_projection_x_tran.initialize(cip.Gamma_x_tran,
+			cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational);
+		cip.discrete_projection_r_tran.initialize(cip.Gamma_r_tran,
+			cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational);
+		cip.discrete_projection_Theta_tran.initialize(cip.Gamma_Theta_tran,
+			cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational);
+		cip.discrete_projection_x_rot.initialize(cip.Gamma_x_rot,
+			cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational);
+		cip.discrete_projection_r_rot.initialize(cip.Gamma_r_rot,
+			cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational);
+		cip.discrete_projection_Theta_rot.initialize(cip.Gamma_Theta_rot,
+			cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational);
+	}
+
 	// Command filters
 	cim.filter_roll_d.setMatrices(A_filter_roll_ref, B_filter_roll_ref, C_filter_roll_ref);
 	cim.filter_pitch_d.setMatrices(A_filter_pitch_ref, B_filter_pitch_ref, C_filter_pitch_ref);
@@ -662,6 +680,45 @@ void mrac_omega::run(const double time_step_rk4_) {
 	// 8. Do the integration
 	rk54.do_step(boost::bind(&mrac_omega::model, this, bph::_1, bph::_2, bph::_3),
 							y, cim.t, time_step_rk4_);
+
+	// Contain the completed parameter steps in y before the next update reads them.
+	// Each map preserves the column-major packing used by assign_from_rk4().
+	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
+	{
+		int index = NSI - csm.K_hat_x_tran.size() - csm.K_hat_r_tran.size()
+			- csm.Theta_hat_tran.size() - csm.e_rot_omega_ref_I.size()
+			- csm.e_rot_eta_I.size() - csm.omega_rot_ref.size()
+			- csm.K_hat_x_rot.size() - csm.K_hat_r_rot.size() - csm.Theta_hat_rot.size();
+		Eigen::Map<decltype(csm.K_hat_x_tran)> K_hat_x_next(y.data() + index);
+		index += csm.K_hat_x_tran.size();
+		Eigen::Map<decltype(csm.K_hat_r_tran)> K_hat_r_next(y.data() + index);
+		index += csm.K_hat_r_tran.size();
+		Eigen::Map<decltype(csm.Theta_hat_tran)> Theta_hat_tran_next(y.data() + index);
+
+		// Skip the rotational integral and reference states between the adaptive blocks.
+		index += csm.Theta_hat_tran.size() + csm.e_rot_omega_ref_I.size()
+			+ csm.e_rot_eta_I.size() + csm.omega_rot_ref.size();
+		Eigen::Map<decltype(csm.K_hat_x_rot)> K_hat_x_rot_next(y.data() + index);
+		index += csm.K_hat_x_rot.size();
+		Eigen::Map<decltype(csm.K_hat_r_rot)> K_hat_r_rot_next(y.data() + index);
+		index += csm.K_hat_r_rot.size();
+		Eigen::Map<decltype(csm.Theta_hat_rot)> Theta_hat_rot_next(y.data() + index);
+
+		// Preserve continuous-projection activity while also reporting step corrections.
+		// Invoke project first so an existing activity flag cannot skip containment.
+		cim.proj_op_activated_K_hat_x_translational = cip.discrete_projection_x_tran.project(K_hat_x_next)
+			|| cim.proj_op_activated_K_hat_x_translational;
+		cim.proj_op_activated_K_hat_r_translational = cip.discrete_projection_r_tran.project(K_hat_r_next)
+			|| cim.proj_op_activated_K_hat_r_translational;
+		cim.proj_op_activated_Theta_hat_translational = cip.discrete_projection_Theta_tran.project(Theta_hat_tran_next)
+			|| cim.proj_op_activated_Theta_hat_translational;
+		cim.proj_op_activated_K_hat_x_rotational = cip.discrete_projection_x_rot.project(K_hat_x_rot_next)
+			|| cim.proj_op_activated_K_hat_x_rotational;
+		cim.proj_op_activated_K_hat_r_rotational = cip.discrete_projection_r_rot.project(K_hat_r_rot_next)
+			|| cim.proj_op_activated_K_hat_r_rotational;
+		cim.proj_op_activated_Theta_hat_rotational = cip.discrete_projection_Theta_rot.project(Theta_hat_rot_next)
+			|| cim.proj_op_activated_Theta_hat_rotational;
+	}
 	
 	// Capture the time after the execution of the controller
 	cim.alg_end_time = std::chrono::high_resolution_clock::now();
