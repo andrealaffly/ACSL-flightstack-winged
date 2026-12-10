@@ -440,7 +440,8 @@ void backstepping_geometric::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_x_tran, 
                               cim.K_hat_x_tran_dot,
                               cip.projection_x_max_x_translational,
-                              cip.projection_epsilon_x_translational);
+                              cip.projection_epsilon_x_translational,
+                              cip.Gamma_x_tran);
 
   cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
   cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -450,7 +451,8 @@ void backstepping_geometric::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_r_tran,
                               cim.K_hat_r_tran_dot,
                               cip.projection_x_max_r_translational,
-                              cip.projection_epsilon_r_translational);
+                              cip.projection_epsilon_r_translational,
+                              cip.Gamma_r_tran);
 
   cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
   cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -643,7 +645,8 @@ void backstepping_geometric::compute_rotational_control()
             cim.log_Q_vee,
             cip.robust_mu,
             cip.projection_x_max_Theta_rotational,
-            cip.projection_epsilon_Theta_rotational);
+            cip.projection_epsilon_Theta_rotational,
+            cip.Gamma_adap);
 
     cim.Theta_hat_rot_dot = projection_output.projected_matrix;
     cim.proj_op_activated_Theta_hat_rotational = projection_output.projection_operator_activated;

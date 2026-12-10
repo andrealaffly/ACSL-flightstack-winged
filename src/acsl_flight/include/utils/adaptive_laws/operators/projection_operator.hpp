@@ -220,6 +220,28 @@ inline MatrixProjectionOutput<Derived1> projectionMatrix(
 
   return {projected_matrix, vector_projection_output.projection_operator_activated};
 }
+
+/* Apply ball projection in the adaptive-gain metric. Gamma must be symmetric positive definite. */
+template <typename Derived1, typename Derived2, typename Derived3>
+inline MatrixProjectionOutput<Derived1> projectionMatrix(
+  const Eigen::MatrixBase<Derived1>& matrix,
+  const Eigen::MatrixBase<Derived2>& matrix_d,
+  const double x_max, const double epsilon,
+  const Eigen::MatrixBase<Derived3>& Gamma)
+{
+  MatrixProjectionOutput<Derived1> output{matrix_d, false};
+  const double h_function = (matrix.squaredNorm() - x_max) / epsilon;
+  const double outward_rate = (matrix.cwiseProduct(matrix_d)).sum();
+  if (h_function > 0.0 && outward_rate > 0.0) {
+    const Eigen::Matrix<double, Derived1::RowsAtCompileTime, Derived1::ColsAtCompileTime>
+      weighted_normal = Gamma * matrix;
+    const double normal_metric = (matrix.cwiseProduct(weighted_normal)).sum();
+    output.projected_matrix = matrix_d
+      - h_function * weighted_normal * outward_rate / normal_metric;
+    output.projection_operator_activated = true;
+  }
+  return output;
+}
 } // namespace _ball_
 
 namespace _ellipsoid_
@@ -357,7 +379,8 @@ inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
   const Eigen::MatrixBase<Derived3>& y,
   const double mu,
   const double x_max,
-  const double epsilon)
+  const double epsilon,
+  const Eigen::Matrix<double, Derived1::RowsAtCompileTime, Derived1::RowsAtCompileTime>& Gamma)
 {
   constexpr int Rows1 = Eigen::internal::traits<Derived1>::RowsAtCompileTime;
   constexpr int Cols1 = Eigen::internal::traits<Derived1>::ColsAtCompileTime;
@@ -390,9 +413,10 @@ inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
     const double outward_rate = (gradient * theta_d_j)(0, 0);
 
     if (convex_output.h_function > 0.0 && outward_rate > 0.0) {
-      const double gradient_norm_squared = gradient.squaredNorm();
+      const Eigen::Matrix<double, Rows1, 1> weighted_normal = Gamma * gradient.transpose();
+      const double normal_metric = (gradient * weighted_normal)(0, 0);
       output.projected_matrix.col(j) = theta_d_j
-        - convex_output.h_function * gradient.transpose() * outward_rate / gradient_norm_squared;
+        - convex_output.h_function * weighted_normal * outward_rate / normal_metric;
       output.projection_operator_activated = true;
     }
   }
