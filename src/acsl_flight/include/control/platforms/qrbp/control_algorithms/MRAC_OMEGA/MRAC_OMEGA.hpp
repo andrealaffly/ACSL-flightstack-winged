@@ -64,8 +64,8 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Packed states: 10 filters + 39 translational reference/integral/K states + 36 force coefficients
-//              + 27 rotational reference/integral/K states + 36 moment coefficients.
-#define NSI 148
+//              + 27 rotational reference/integral/K states + 42 moment coefficients.
+#define NSI 154
 
 namespace _qrbp_{
 namespace _mrac_omega_{

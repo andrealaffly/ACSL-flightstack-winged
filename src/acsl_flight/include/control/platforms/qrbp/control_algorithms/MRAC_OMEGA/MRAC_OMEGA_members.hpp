@@ -110,11 +110,18 @@ struct controller_internal_paramters
     // Rotational Adaptive gains
     Matrix<double, 3, 3> Gamma_x_rot;
     Matrix<double, 3, 3> Gamma_r_rot;
-    Matrix<double, 12, 12> Gamma_Theta_rot;
+    // Row gain: baseline torque (3), gyro/aero functions (9), square differences (2).
+    Matrix<double, 14, 14> Gamma_Theta_rot;
 
     // Rotationtational parameters Lyapunov equation
     Matrix<double, 3, 3> Q_rot;
     Matrix<double, 3, 3> P_rot;
+
+    // Euler composite-error energy weights, derived once from the configured gains.
+    double lambda_rot;                       // [1/s] rate-reference decay bound
+    Matrix<double, 3, 3> D_rot;               // Body-rate dissipation
+    Matrix<double, 3, 3> H_eta_rot;           // Euler-error energy weight
+    Matrix<double, 3, 3> H_integral_rot;      // Euler integral/error cross weight
 
     // Rotaional dynamics plant parameters
     Matrix<double, 3, 3> A_rot;
@@ -165,7 +172,7 @@ struct controller_internal_paramters
     _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_tran;
     _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_x_rot;
     _projection_operator_::_ball_::DiscreteProjection<3> discrete_projection_r_rot;
-    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_rot;
+    _projection_operator_::_ball_::DiscreteProjection<14> discrete_projection_Theta_rot;
 };
 
 // Structure for all the aerodynamic members of the controller
@@ -210,11 +217,12 @@ struct controller_integrated_state_members
     // Rotational Adaptive gains for x
     Matrix<double, 3, 3> K_hat_x_rot;
 
-    // Rotational Adaptive gains for r
+    // Direct body-torque gain multiplying composite target acceleration.
     Matrix<double, 3, 3> K_hat_r_rot;
 
-    // Rotational Adaptive gains for Theta
-    Matrix<double, 12, 3> Theta_hat_rot;
+    // Direct moment coefficients; columns are body-torque outputs. Rows 0-11
+    // retain baseline/gyro/aero order; rows 12-13 multiply square-rate differences.
+    Matrix<double, 14, 3> Theta_hat_rot;
     
 };
 
@@ -237,7 +245,10 @@ struct controller_internal_members
     Matrix<double, 3, 3> R_W_J;
 
     // Jacobian matrices
-    Matrix<double, 3, 3> Jacobian;
+    Matrix<double, 3, 3> Jacobian;             // E(eta): Euler rates to body rates
+    Matrix<double, 3, 3> Jacobian_inv;         // E(eta)^-1 on the nonsingular Euler chart
+    Matrix<double, 3, 3> Jacobian_dot;
+    Matrix<double, 3, 1> eta_rot_rate;         // Measured Euler rates [rad/s]
 
     // Translational User Commands
     Matrix<double, 3, 1> r_user;
@@ -328,6 +339,11 @@ struct controller_internal_members
     // Error between the angular velocity reference model and the desired angular velocity
 	Matrix<double, 3, 1> e_rot_omega_ref;
 
+    // Composite body-rate error s = omega - omega_ref + lambda * E * e_eta.
+    Matrix<double, 3, 1> s_rot;               // [rad/s], drives rotational adaptation
+    Matrix<double, 3, 1> omega_rot_c;         // [rad/s], composite target in current body axes
+    Matrix<double, 3, 1> alpha_rot_c;         // [rad/s^2], target derivative using command-filter rates
+
     // Commanded Angular Velocity
     Matrix<double, 3, 1> omega_cmd;
 
@@ -338,17 +354,17 @@ struct controller_internal_members
     Matrix<double, 3, 1> tau_rot_baseline;
 
     // Rotational regressor vector
-    Matrix<double, 9, 1> inner_loop_regressor;
-    Matrix<double, 12, 1> augmented_inner_loop_regressor;
+    Matrix<double, 11, 1> inner_loop_regressor;
+    Matrix<double, 14, 1> augmented_inner_loop_regressor;
 
     // Rotational Adaptive gains for x for integration
     Matrix<double, 3, 3> K_hat_x_rot_dot;
 
-    // Rotational Adaptive gains for r for integration
+    // Derivative of the direct composite-acceleration gain.
     Matrix<double, 3, 3> K_hat_r_rot_dot;
 
     // Rotational Adaptive gains for Theta for integration
-    Matrix<double, 12, 3> Theta_hat_rot_dot;
+    Matrix<double, 14, 3> Theta_hat_rot_dot;
 
     // Rotational Adaptive control input
     Matrix<double, 3, 1> tau_rot_adaptive;

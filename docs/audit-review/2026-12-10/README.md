@@ -1,51 +1,50 @@
-# December 10 controller review: MRAC alternatives and QRBP regressor correction
+# December 10 controller review: MRAC alternatives and QRBP Euler repair
 
 ## Current increment: CS-07 / FS-032 QRBP review
 
-This cumulative increment starts at **dev `1237648`** and includes the QRBP `MRAC_OMEGA` regressor/dimension correction, WNG-005 airflow-table correction, FS-028 completed-step containment and the subsequently authorized WNG-003 weighted continuous projection. It removes the three repeated aerodynamic blocks, corrects the side-force direction through the existing frame matrices, and reconciles both Theta gain arrays to 12-by-12. Orthonormal reduction preserves the effective adaptation rate, leakage and spherical parameter norm for the shipped equal gains and zero initial estimates. The side-force correction deliberately changes the erroneous function. The packed state count is 148, down from 202; CSV Theta columns fall from 90 to 36. Use the new column headers. The 100 Hz rate, numerical tuning, attitude law, filters, projection sets and actuators retain their existing settings.
+This cumulative increment starts at **dev `1237648`**. It contains the QRBP `MRAC_OMEGA` regressor correction, WNG-005 airflow-table correction, FS-028 completed-step containment, WNG-003 weighted continuous projection and the newly authorized **FS-032 finite-angle Euler repair**. The latest repair changes the rotational feedback, adaptive error and acceleration regressor to account jointly for Euler angle, integral and body-rate errors. Two additional gyro functions allow exact matching of constant full-inertia uncertainty. It is a direct adaptive controller; no physical inertia estimate is inverted.
 
-WNG-005 uses a precise shared pi constant and maps the equivalent +pi airflow endpoint to -pi before evaluating each half-open coefficient table. The fitted polynomials are unchanged; their existing lift discontinuity across reversed airflow remains a separate model decision. The shared 70-degree switch and 90-degree frame rotation were checked with the precise constant. [The implementation update](Findings.md#wng-005-authorized-implementation-and-comments-for-giri) records approval, effects, validation and the comments added throughout this increment for Giri's review.
+The existing numerical gain values, command filters, reference models, projection bounds and fixed 100 Hz rate are retained. The rotational Theta gain is extended from $0.01I_{12}$ to $0.01I_{14}$ for the two additional functions. The effective learning dynamics change because the multiplier now uses the derived composite error $s$. Startup verifies compatibility of the coupled energy weights. No attitude clamp or runtime abort is added. Source comments explain the derivation-dependent changes for Giri. [The Euler repair finding](Findings.md#fs-032--yaw-07-qrbp-euler-coupling-repair) gives the equations, matching conditions, robustification terms, scope, approval and reproducible host checks.
 
-FS-028 applies the existing Gamma-inverse-metric discrete projector to all six adaptive matrices immediately after integration. It acts directly on the stored buffer, preserves the whole-matrix bounds and skips the interleaved integral/reference states. The existing projection switch controls both initialization and runtime correction. Source comments explain the metric, dimensions, buffer order and combined activity flags. [The FS-028 finding](Findings.md#fs-028-qrbp-completed-step-parameter-containment) records the derivation, authorization and verification limits.
+The force regressor remains the reduced nine-entry aerodynamic basis with twelve augmented entries. The earlier correction reduces three repeated blocks to one basis and fixes the side-force direction using the existing frame matrices. The normalized reduction preserves aggregate adaptation for the shipped equal gains and zero initialization. The current packed buffer has **154 entries**, including 42 rotational Theta coefficients; it supersedes the earlier 148-entry layout. Six new CSV fields report $s$ and the composite target acceleration. Use the new headers: saved parameter vectors and older CSV column positions are not interchangeable with this controller.
 
-WNG-003 now passes the matching positive Gamma to the existing continuous projector for each of the six adaptive matrices. This enforces the Gamma-inverse projection inequality for nonzero ideal matrices within the inner ball; the configured scalar-gain paths remain algebraically equivalent to Euclidean projection. The complete gain file is unchanged. Source comments explain the metric and why the already-scaled adaptive derivative is not multiplied by Gamma again. [The WNG-003 finding](Findings.md#wng-003-qrbp-weighted-continuous-projection) contains the proof, counterexamples, authorization and checks.
+WNG-005 uses precise pi and a consistent +pi-to-minus-pi airflow-table endpoint convention. FS-028 projects all six completed adaptive updates directly in their stored buffer using the Gamma-inverse metric. WNG-003 uses the matching positive row gain for all six continuous projections. Both projection paths include the expanded rotational matrix. [The original CS-07 finding](Findings.md#cs-07--fs-032--qrbp-reduced-regressor-and-matching), [WNG-005 update](Findings.md#wng-005-authorized-implementation-and-comments-for-giri), [FS-028 finding](Findings.md#fs-028-qrbp-completed-step-parameter-containment) and [WNG-003 finding](Findings.md#wng-003-qrbp-weighted-continuous-projection) retain the derivations and historical checks for their respective increments. Their earlier 148-state/12-row rotational statements describe those earlier commits; the Euler repair section supersedes those dimensions and the rotational law.
 
-The complete reduced basis, coefficient transformation, matching conditions, augmented integral-state storage, adaptive signs, dimensions and checks are in [the CS-07 finding](Findings.md#cs-07--fs-032--qrbp-reduced-regressor-and-matching).
-
-**QRBP has no requested attitude restriction.** Its required operation includes vertical takeoff, horizontal cruise and large headings. The earlier blanket pitch-domain decision does not apply to QRBP. Dr. L'Afflitto initially limited the Euler-controller patch to the regressor problem, then separately authorized WNG-005, FS-028 and WNG-003. These corrections add no attitude constraint. A separate proposal reuses the quaternion inner loop and attitude generator from the FS-017/YAW-06 work, with five full-inertia gyro functions and the six existing independent aerodynamic moment functions. It retains lateral terms. That proposal is documented, not coded here; physical aerodynamic residuals and vertical-surface effects still need justification.
+**QRBP has no requested attitude restriction.** Its required operation includes vertical takeoff, horizontal cruise and large headings. Dr. L'Afflitto has now requested cleanup of the existing Euler controller before work on an unrestricted non-Euler alternative. This repair retains the intrinsic Euler singularity and existing yaw wrapping; it does not claim unrestricted attitude coverage or impose a new vehicle limit. The earlier non-Euler proposal is still documentation only. Aerodynamic residuals, command filters, ideal-set membership and the full sampled vehicle/cascade argument remain qualified.
 
 ### Current audit work list
 
 | Group / issue | Current disposition |
 |---|---|
-| QRBP / WNG-005 | Authorized fix implemented locally: precise pi and consistent endpoint convention cover the complete atan2 domain. Host checks pass; production build and vehicle validation remain. The existing lift-curve jump is retained for a separate decision. |
-| CS-07 / FS-032, regressor | Duplicate blocks removed and side-force direction corrected; independent force basis has nine entries. |
-| CS-07 / FS-024 | Both configured Theta arrays now match the 12-by-12 readers; the effective scalar gains are unchanged. |
-| CS-07 / FS-032, matching | Retained PID integral-state matching and existing multiplier reconciled conditionally; physical aerodynamic residual and full robust/cascade arguments remain open. |
-| CS-07 / FS-028 | Completed-step containment implemented locally for the six QRBP MRAC_OMEGA matrices. Production build/timing and vehicle validation remain; other controllers retain their individual status. |
-| CS-07 / WNG-003 | Weighted continuous projection implemented locally for all six QRBP MRAC_OMEGA matrices, using unchanged gains. The generic row-metric inequality and recorded counterexamples pass; physical matching, full inertia/cascade arguments and other controllers remain separate. |
-| CS-07 / FS-017, YAW-07 and FS-026 | Euler attitude/filter qualifications remain; the separate quaternion alternative is the proposed route to the unrestricted-attitude requirement. |
-| CS-09 / MRAC_OBSERVER | Its related regressor and estimator work remains separate. It receives the shared WNG-005 aerodynamic correction, with no observer-specific change. |
+| QRBP / WNG-005 | Authorized endpoint correction implemented locally; prior full-domain host checks pass. Production/vehicle acceptance remains. |
+| CS-07 / FS-032, force regressor | Duplicate blocks removed and side-force direction corrected; nine independent aerodynamic entries. |
+| CS-07 / FS-024 | Theta readers/files now agree: twelve translational rows and fourteen rotational rows, with existing scalar adaptation gains retained. |
+| CS-07 / FS-032, Euler coupling and inertia | Authorized repair implemented locally: coupled Euler/integral/body-rate energy, direct torque adaptation and complete constant-inertia gyro span. Host tests pass. |
+| CS-07 / FS-032, remaining qualifications | Physical aerodynamic span/residuals, ideal projection-set membership, reference/filter residuals, sampled closed-loop and outer-loop cascade acceptance remain open. |
+| CS-07 / FS-028 | All six completed updates are contained, including the 14-row rotational matrix. Updated host checks pass in both switch modes. |
+| CS-07 / WNG-003 | Weighted continuous projection retained for all six matrices; the new rotational energy uses its row metric without unknown inertia column coupling. |
+| YAW-07, original Item 2 | Desired-yaw command-generation correction remains Done and unchanged. The finite-angle issue above is a separate FS-032 qualification. |
+| CS-07 / FS-017, FS-026, WNG-002 | Euler chart, filter behavior and multi-turn yaw wrapping retain their separate qualifications. The unrestricted representation is deferred. |
+| CS-09 / MRAC_OBSERVER | No observer-specific modification; it receives only the earlier shared airflow-table correction. |
 
 ### Files to upload for this increment
 
-This file list is separate from the audit work list. The cumulative patch/bundle contains exactly these nine repository files:
+The cumulative patch/bundle contains exactly these ten repository files. This file list is separate from the audit work list.
 
 | File | Purpose |
 |---|---|
-| `src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp` | Reduced DCM-based regressor, gain-reader size, metric initialization, weighted continuous projection and completed-step containment. |
-| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp` | Reduced force-regressor/estimate dimensions and six fixed-size discrete projection objects. |
-| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp` | 148-state integration buffer. |
-| `src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json` | Two 12-by-12 Theta arrays with their unchanged scalar gains. |
-| `src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp` | Precise pi constant and comments identifying its shared uses. |
-| `src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp` | Commented +pi-to-minus-pi convention in the lift, drag and moment evaluators. |
-| `docs/audit-review/2026-12-10/Findings.md` | Derivation, matching, authorization, source diff, tests and separate quaternion proposal. |
-| `docs/audit-review/2026-12-10/README.md` | This review and separate audit/file lists. |
-| `docs/AUDIT-PATCH-NOTES.md` | Append-only status update and QRBP requirement clarification. |
+| `src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp` | Reduced force basis; coupled Euler torque/adaptation; complete gyro basis; startup weights; continuous and completed-step projection. |
+| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp` | Basis/estimate dimensions, energy weights, kinematic/error signals and cached projection objects. |
+| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp` | 154-state integration buffer and layout comment. |
+| `src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp` | Composite-error/acceleration CSV fields; matrix logging follows the expanded Theta shape. |
+| `src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json` | Twelve-row translational and fourteen-row rotational Theta gains; existing values retained. |
+| `src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp` | Earlier precise pi correction and shared-use comments. |
+| `src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp` | Earlier commented endpoint convention for lift, drag and moment tables. |
+| `docs/audit-review/2026-12-10/Findings.md` | Derivations, assumptions, authorizations, source diffs and reproducible checks. |
+| `docs/audit-review/2026-12-10/README.md` | Current review, audit work list and separate upload list. |
+| `docs/AUDIT-PATCH-NOTES.md` | Append-only implementation updates; Giri's statuses preserved. |
 
-Non-pitch issues other than the authorized WNG-005, FS-028 and WNG-003 corrections remain for joint decision. Regressor validation passed 44,162 host checks and 2,000 randomized matching cases, with separate compiled non-pitch counterexamples. WNG-005 passed 600,235 checks, covering 200,065 angle samples with no table fallback, the actual wing-state/force pipeline and shared frame rotations. The two projection follow-ups change no gain values or shared helper implementation. Their dedicated checks, operator interaction and qualifications are recorded in the findings. No production ROS/PX4 build, SIL, HIL or flight validation is claimed. No push or message to Giri was performed.
-
-The WNG-003 follow-up itself changes four files: MRAC_OMEGA.cpp and the three audit documents. The cumulative handoff still contains nine files. Use the latest cumulative handoff in place of the earlier CS-07 packages. Its bundle can fast-forward the recorded base, regressor commit `d3e9451`, WNG-005 commit `a950269` or FS-028 commit `df64c1f`; its patch applies to the recorded base. The earlier MRAC-alternative/generator handoff below is retained as context; its 26-file cumulative package is **not** the file list for this increment.
+The Euler follow-up changes five controller files and three audit documents. The cumulative handoff supersedes the earlier CS-07 packages. Its bundle can fast-forward the base `1237648` or any prior local QRBP increment (`d3e9451`, `a950269`, `df64c1f`, `5db05fe`); the cumulative patch applies to the base. No push or message to Giri was performed. No production ROS/PX4 build, target timing, SIL/HIL or flight validation is claimed. The earlier MRAC-alternative/generator handoff below remains historical context; its 26-file package is not the upload list for this increment.
 
 ## Preceding MRAC-alternative and generator handoff
 

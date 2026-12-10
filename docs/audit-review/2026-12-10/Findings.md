@@ -2622,3 +2622,643 @@ for enabled in [1,0]:
  subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-DPROJECTION_ENABLED='+str(enabled),'-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(out),'-I'+str(inc/'utils/flightstack_helpers'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'check.cpp'),'-o',str(binary)],check=True)
  subprocess.run([str(binary),str(root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json')],check=True)
 ```
+
+## FS-032 / YAW-07: QRBP Euler coupling repair
+
+**Severity:** High for the validity of the inner-loop adaptive argument.
+
+**Location:** QRBP `MRAC_OMEGA.cpp`, `MRAC_OMEGA_members.hpp`, `MRAC_OMEGA.hpp`, `gains_MRAC_OMEGA.json` and `MRAC_OMEGA_logger.cpp`.
+
+**Implemented:** Yes, locally on dev, with Dr. L'Afflitto's explicit permission on December 10, 2026 (America/New_York): “Fix this issue with the Euler-angle setting. I will ask you to work on an unrestricted non-Eulerian attitude representation framework soon. I am trying to clean up existing code first and then propose an alternative to Giri.” Individual message times are unavailable. The standing request to comment changes for Giri and update the audit documentation applies. This increment starts at `5db05fe` and changes the five controller files above and the three existing audit documents. Giri's original statuses are preserved.
+
+**Relation to existing items:** Item 2 / YAW-07's desired-yaw force-to-attitude correction remains Done and is untouched. The remaining finite-angle qualification identified earlier in this review belongs to Item 12 / FS-032's controller matching and energy argument. The user has now authorized that Euler-controller change. This does not implement the separate non-Euler proposal. It does not infer that the earlier instantaneous cross-axis acceleration example proves instability.
+
+**Code before this increment:**
+
+```cpp
+cim.tau_rot_baseline = inertia_matrix_q *
+    (-cip.Kp_rot * cim.e_rot_eta - cip.Kd_rot * cim.e_rot_omega
+     -cip.Ki_rot * csm.e_rot_eta_I + cim.omega_rot_ref_dot)
+    + cim.omega_rot.cross(inertia_matrix_q * cim.omega_rot)
+    - cim.aero.dyn.inner_loop_dynamic_inv;
+auto multiplier = cim.e_rot_omega.transpose() * cip.P_rot * cip.B_rot;
+```
+
+This excerpt normalizes whitespace and assignment syntax. It shows the terms in the old implementation, rather than a proposed isolated textual replacement.
+
+**Problem and failure case:** Euler angle error is not a body-rate error. The kinematics are $\omega=E(\eta)\dot\eta$, so a body torque generated directly from Euler errors does not produce the assumed independent Euler accelerations at finite roll/pitch. At roll 60 degrees, pitch zero, zero rates and a 0.1 rad yaw error, the old nominal body-z restoring acceleration produces Euler pitch acceleration 2.5981 rad/s² and yaw acceleration -1.5 rad/s². Physical coupling is normal; the unsupported step was omitting it, and the independent attitude-integral state, from the adaptive argument. Multiplying by $E$ alone would not repair the unknown-full-inertia Lyapunov cancellation. Also, the three mixed rate products cannot represent general off-diagonal inertia uncertainty: with $\omega=(p,0,0)$ they vanish even though $\omega\times\Delta J\omega$ can be nonzero.
+
+### Euler formulation and gain reconciliation
+
+All rate and torque components below use the current quadcopter body axes. Let $\eta=(\phi,\theta,\psi)$, $e=\eta-\eta_d$ with the existing wrapped yaw-error convention, $\dot z=e$, and let $\omega_m$ denote the existing body-rate reference model. On a continuous nonsingular Euler chart,
+
+$$
+E(\eta)=\begin{bmatrix}1&0&-\sin\theta\\0&\cos\phi&\sin\phi\cos\theta\\0&-\sin\phi&\cos\phi\cos\theta\end{bmatrix},
+\qquad T=E^{-1},\qquad \dot\eta=T\omega.
+$$
+
+The existing reference model, its integral feedback and all five command filters are retained. The desired rate supplied by the filters is denoted $\nu_f$; it is not assumed identical to the actual derivative $\dot\eta_d$. The angular-acceleration filters retain their existing 0.15 low-frequency derivative scaling. Their FS-026 qualification is unchanged.
+
+Use the existing reference Lyapunov pair to derive a positive scalar rather than introduce another tuning value:
+
+$$
+A_m^\top P+PA_m=-Q,\quad A_m=-K_{p,\omega},\qquad
+\lambda=\tfrac12\lambda_{\min}(Q,P).
+$$
+
+Here $\lambda_{\min}(Q,P)$ is the smallest generalized eigenvalue of $Qv=\mu Pv$. For the shipped gains $\lambda=0.99\ \mathrm{s}^{-1}$. The startup code verifies positive definiteness and derives the symmetric weights
+
+$$
+\begin{aligned}
+D&=\operatorname{sym}\{J_0(K_d-\lambda I)\},\\
+H_e&=\operatorname{sym}\{J_0(K_p-\lambda K_d+\lambda^2I)\},\\
+H_z&=\operatorname{sym}(J_0K_i),\qquad S=\lambda H_e-H_z.
+\end{aligned}
+$$
+
+It requires $D\succ0$, $H_z\succ0$, $S\succ0$ before control starts. No runtime gain validator, attitude clamp, abort or new control-loop allocation is added. For the active full nominal inertia, the minimum eigenvalues are 0.0651160, 0.00487152 and 0.196563 respectively. The coupled angle/integral energy matrix below has minimum eigenvalue 0.00470341. These are checks of the configured mathematical weights, not flight acceptance limits.
+
+Define
+
+$$
+\omega_c=\omega_m-\lambda Ee,\qquad
+s=\omega-\omega_c,\qquad
+a_c=\dot\omega_m-\lambda\{\dot E e+E(T\omega-\nu_f)\},\qquad
+g=H_e e+H_z z.
+$$
+
+The code computes $\dot E$ from measured Euler rates using the existing analytic derivative helper. It computes $T$ analytically without calling the shared inverse helper that throws near the pitch singularity. No denominator floor or pitch-domain enforcement is introduced. The actual chart singularity still exists; this repair does not fulfill QRBP's future unrestricted-attitude requirement.
+
+The baseline becomes
+
+$$
+\tau_0=J_0a_c+\omega\times J_0\omega-\tau_{a0}-Ds-T^\top g.
+$$
+
+This maps the Euler energy gradient into body torque. It does not promise zero cross-axis Euler acceleration. For diagonal $J_0$, near zero roll/pitch and with exact reference derivatives, substitution recovers the original linear PID coefficients: $D/J_0+\lambda I=K_d$ and $H_e/J_0+\lambda D/J_0=K_p$. With the actual off-diagonal nominal inertia, symmetrization deliberately changes the associated cross-axis coefficients to make the coupled energy valid. Numerical gains are preserved; finite-angle behavior is changed by this repair.
+
+### Direct matching with full constant inertia
+
+The plant is
+
+$$
+J\dot\omega=\tau-\omega\times J\omega+\tau_a,
+\qquad J=J_0+\Delta J\succ0,
+$$
+
+with constant symmetric $J$. Actuator realization and unmodeled moments must be included in the residual when applicable. No physical inertia matrix is estimated or inverted online.
+
+Retain the six existing aerodynamic scalar functions $f_a$ and append two square differences to the existing inner basis:
+
+$$
+f=\begin{bmatrix}qr&pr&pq&f_a^\top&p^2-r^2&q^2-r^2\end{bmatrix}^{\!\top},\quad
+f_a=V^2\begin{bmatrix}1&\cos\alpha&\sin\beta&\cos\beta&\sin\alpha\sin\beta&\sin\alpha\cos\beta\end{bmatrix}^{\!\top},
+\quad\Phi=\begin{bmatrix}\tau_0\\f\end{bmatrix}.
+$$
+
+Here $(p,q,r)=\omega$. The airflow variables $\alpha,\beta$ are not Euler attitude angles. For
+
+$$
+\Delta J=\begin{bmatrix}a&d&e_J\\d&b&f_J\\e_J&f_J&c\end{bmatrix},\quad
+G(\Delta J)=\begin{bmatrix}c-b&-d&e_J&0&f_J\\d&a-c&-f_J&-e_J&0\\-e_J&f_J&b-a&d&-d\end{bmatrix},
+$$
+
+one has exactly $\omega\times\Delta J\omega=G[qr,pr,pq,p^2-r^2,q^2-r^2]^\top$. This spans the full symmetric-inertia gyro uncertainty; the isotropic inertia component cancels from the gyro term and is handled by the acceleration gain.
+
+Write $\tau_a-\tau_{a0}=C_af_a+d_a$. The adaptive torque is
+
+$$
+\tau_{\rm ad}=\widehat K_x^\top\omega+\widehat K_r^\top a_c-\widehat\Theta^\top\Phi.
+$$
+
+An exact set of constant matching coefficients for the modeled part is
+
+$$
+K_x^*=0,\qquad K_r^{*\top}=\Delta J,\qquad
+\Theta_b^*=0,\qquad
+\Theta_g^{*\top}=-G,\qquad\Theta_a^{*\top}=C_a.
+$$
+
+The gyro rows are inserted at the documented mixed-product and appended square-difference positions. Consequently $\tau_{\rm ad}^*=\Delta J a_c+\omega\times\Delta J\omega-C_af_a$. The baseline-torque block and $K_x$ block remain for compatibility; their ideal values are zero in this matching construction. Their removal would be a separate simplification, not part of this repair. **The regressor multiplying $\widehat K_r$ changes from `omega_cmd` to `alpha_rot_c`.** Logged or previously saved rotational estimates are not interchangeable across this change; initialization remains zero.
+
+| Quantity | Before this increment | Euler repair |
+|---|---:|---:|
+| Inner scalar basis | 9 | 11 |
+| Augmented inner basis | 12 | 14 |
+| Rotational $\widehat\Theta$, derivative | $12\times3$ | $14\times3$ |
+| Rotational $\Gamma_\Theta$ | $0.01I_{12}$ | $0.01I_{14}$ |
+| Rotational $\Gamma_x,\Gamma_r$ | $0.1I_3,\ 0.001I_3$ | Same |
+| Translational dimensions and gains | Reduced 12-row augmented basis | Same |
+| Packed integration state count | 148 | 154 |
+| Rotational Theta CSV columns | 36 | 42 |
+| New scalar CSV fields | — | Three components each of $s$ and $a_c$ |
+
+All existing JSON numerical values, projection bounds, robustification coefficients and the 100 Hz rate are unchanged. Only two identity rows/columns are appended to $\Gamma_\Theta$ at the existing scalar gain. Switching the multiplier from $e_\omega^\top P$ to $s^\top$ necessarily changes the effective learning dynamics even though the gain numbers are retained. Giri should review that behavior rather than infer identical tuning from identical numbers.
+
+The two square-function rows are appended after the old twelve augmented entries. Eigen packs matrices by column, so this does **not** preserve every old scalar offset inside the last Theta matrix. The matrix starts at 112 and now ends at 153; its column starts are 112, 126 and 140. All preceding blocks retain their offsets. Model packing, unpacking and completed-step maps use the matrix sizes. No saved 148-entry state may be restored into this layout. Startup fills all 154 entries with zero.
+
+### Coupled energy, robustification and projection
+
+Let
+
+$$
+\delta\nu=\nu_f-\dot\eta_d,\qquad
+r_m=T\omega_m-\dot\eta_d.
+$$
+
+Then $\dot e=-\lambda e+Ts+r_m$ and $a_c-\dot\omega_c=\lambda E\delta\nu$. Thus command/filter tracking errors remain explicit; they are not silently cancelled. Choose
+
+$$
+U=\tfrac12\begin{bmatrix}z\\e\end{bmatrix}^{\!\top}
+\begin{bmatrix}\lambda H_z&H_z\\H_z&H_e\end{bmatrix}
+\begin{bmatrix}z\\e\end{bmatrix},\quad
+V=\tfrac12s^\top Js+U+\tfrac12\sum_{M\in\{K_x,K_r,\Theta\}}
+\operatorname{tr}(\widetilde M^\top\Gamma_M^{-1}\widetilde M).
+$$
+
+The block matrix in $U$ is positive definite by the startup conditions and its Schur complement. Its derivative is $\dot U=-e^\top Se+g^\top Ts+g^\top r_m$. The baseline $-T^\top g$ cancels this cross term in $s^\top J\dot s$, even for unknown full $J$. There is no unknown inertia output-column metric in the parameter energies. This is why the existing Gamma-inverse row-metric projection now matches this rotational proof.
+
+Let $d(s)\in[0,1]$ denote the existing dead-zone modulation. Before continuous projection, the implemented updates are
+
+$$
+\begin{aligned}
+Y_x&=-d\Gamma_x(\omega s^\top+\sigma_x\|s\|\widehat K_x),\\
+Y_r&=-d\Gamma_r(a_c s^\top+\sigma_r\|s\|\widehat K_r),\\
+Y_\Theta&=d\Gamma_\Theta(\Phi s^\top-\sigma_\Theta\|s\|\widehat\Theta).
+\end{aligned}
+$$
+
+The positive Theta gradient and negative leakage signs follow the minus sign in its torque contribution. Both the dead-zone and leakage norm now use $s$. Define
+
+$$
+\chi=s^\top(\widetilde K_x^\top\omega+\widetilde K_r^\top a_c-\widetilde\Theta^\top\Phi).
+$$
+
+The continuous projected law satisfies, when all ideal matrices lie inside their configured inner balls,
+
+$$
+\begin{aligned}
+\dot V\le{}&-s^\top Ds-e^\top Se+(1-d)\chi
+-d\|s\|\sum_M\sigma_M\langle\widetilde M,\widehat M\rangle_F\\
+&+g^\top r_m+s^\top J\lambda E\delta\nu+s^\top d_a.
+\end{aligned}
+$$
+
+The inequality retains all robustification and command residual terms. With projection disabled the projection contribution is zero and the displayed expression is an equality for the modeled plant. It is **not** a global convergence or sampled flight stability theorem. In particular, bounded $r_m$ does not alone establish a uniform ultimate bound for the integral state from this semidefinite dissipation estimate. A full reference/filter/cascade argument and physical residual bounds remain separate. In the ideal static-reference, zero-residual, classical-adaptation case, the nominal dissipation is $-s^\top Ds-e^\top Se$; the coupled integral term is accounted for, rather than discarded.
+
+Ideal-set membership is a physical/model assumption, not established by projecting estimates. Here it requires $\|\Delta J\|_F^2\le x_{\max,r}$ and $\|G\|_F^2+\|C_a\|_F^2\le x_{\max,\Theta}$ in the implementation's fixed numerical coefficient units. The zero $K_x^*$ is feasible. The existing inner radius is 0.15 for each block; the 0.25 outer radius does not replace it in the projection inequality. The retained aerodynamic span need not represent real wing/vertical-surface/wind uncertainty exactly; that error belongs in $d_a$.
+
+The FS-028 completed-step projector still acts on all six stored matrices immediately after integration. Its parameter-energy inequality remains valid for the larger 14-row rotational block. This does not establish step-to-step decay of the full plant/controller energy: the production model holds the calculated derivatives throughout each Runge–Kutta call, and the controller/plant coupling is sampled at 100 Hz.
+
+**Impact:** QRBP `MRAC_OMEGA` only. The torque law, adaptive multiplier, dead-zone input and $K_r$ regressor change as derived. The two missing gyro functions are added. Source comments identify the frame mapping, filtered-rate residual, energy weights, direct matching, row order and packed count. The logger includes the new adaptive error/acceleration signals and dynamically emits all 42 rotational Theta entries. Runtime work is a few fixed 3-by-3 matrix/vector products, analytic trigonometric kinematics, two additional quadratic functions and two additional adaptive rows per output. All matrix factorizations for energy compatibility occur at startup; the enlarged cached projection object reuses the existing implementation. Target timing remains to be measured.
+
+**How Giri should check:** Build with `colcon build --packages-select acsl_flight`, inspect the new CSV header, and test the revised inner loop at the fixed 100 Hz rate in the normal Chrono SIL/HIL workflow. Include finite roll/pitch, large absolute heading, large yaw error away from its branch cut, moving commands, full-inertia perturbations and aerodynamic moments. Check $s$, $a_c$, rates, integrals, moments and both projection activity flags. Command-filter residuals, near-singularity behavior, actuator realization and the outer-loop interaction need their own assessment. No production ROS/PX4 build or SIL/HIL/flight acceptance is claimed here.
+
+**Confidence and disposition:** The coupled Euler identities and full-inertia matching are analytically established and checked against the extracted production functions. The implementation repairs the finite-angle angle/rate/integral mismatch within the existing Euler setting. FS-032 as a whole remains qualified by the physical aerodynamic span, ideal-set membership, yaw wrapping, Euler chart, command filters, cascade and sampled validation. QRBP is not assigned a new attitude or heading constraint. The unrestricted non-Euler formulation is deferred as requested. WNG-002's multi-turn yaw wrapping and other unrelated issues retain their existing separate disposition.
+
+
+### Verification of the Euler repair
+
+The host fixtures compile extracted production methods with C++17, warnings as errors and undefined-behavior sanitization. Runtime Eigen heap allocation is disabled during control/operator checks. Existing dependency files are used; no repository dependency or test file is added. The startup test supplies an independent fixed-size Lyapunov solver for the actual startup-weight code. The ROS/flight interfaces are not built.
+
+| Check | Result |
+|---|---|
+| Gain-file comparison against `5db05fe` | Every existing numerical value matches; only the two identity rows/columns are appended to rotational Gamma Theta. |
+| Coupled Euler/direct-MRAC harness | 70,015 checks with projection enabled; 70,011 disabled. Five thousand randomized full-inertia/finite-angle cases per mode, 3,627 active rotational projections in the enabled mode. |
+| Energy derivative with reference/filter residuals and dead-zone/leakage | Maximum positive normalized discrepancy below $9.4\times10^{-16}$; exact equality checked when projection is disabled. The analytic E derivative also matches independent central differences (maximum normalized discrepancy $1.01\times10^{-10}$). |
+| Startup compatibility | Shipped weights pass; negative integral, zero damping and zero stiffness examples reject before control starts. |
+| Sampled rigid-body fixtures | Four static-command cases per mode, each 10,000 ticks at 100 Hz, with physical plant RK4 substeps and held controller derivatives. |
+| Reduced force basis, packing and logger regression | 44,168 checks pass; all 154 derivative slots assigned; matching CSV header/data with 271 emitted comma-delimited fields under the existing logger convention. |
+| Completed-step containment regression | 576,190 enabled and 540,172 disabled checks; 9,000 randomized active matrices; maximum weighted KKT residual $4.80\times10^{-15}$; 10,000 repeated updates per mode. |
+| Weighted continuous projection regression | 265,871 enabled and 108,005 disabled checks; 7,862 randomized active matrices and 43,010 completed-step corrections; maximum weighted-normal residual $3.85\times10^{-15}$. |
+
+The sampled scenarios use the actual rotational controller method and its adaptation, with settled zero derivative-filter outputs for a static command. They do not simulate the moving-command filter transient, translational controller, aerodynamics, allocator, sensors or PX4. The plant is integrated at 2 ms under held torque while the controller updates at 10 ms. Scenarios 1–3 perturb the full inertia; scenario 0 uses nominal inertia.
+
+| Scenario | Initial condition / command | Final angle-error norm after 100 s, projection on | Peak absolute pitch |
+|---|---|---:|---:|
+| 0 | Roll 60 degrees, yaw error 0.1 rad; zero command | 0.001370 rad | 0.02624 rad |
+| 1 | Roll error 0.4 rad, yaw error 0.1 rad; heading command 2.8 rad | 0.000414 rad | 0.02138 rad |
+| 2 | Scenario 1 with pitch error 0.35 rad | 0.000509 rad | 0.34968 rad |
+| 3 | Roll error 0.4 rad, yaw error 2.9 rad; heading command 2.8 rad, measured yaw wrapped | 0.007586 rad | 0.11832 rad |
+
+All four fixtures remained in their initial nonsingular pitch chart. This is observed behavior in these cases, not an invariant attitude envelope. The disabled mode also passed; its largest final error was 0.007601 rad. Both the new controller and the earlier projection/regressor tests use host adapters; `colcon` and a configured ROS/PX4 environment are unavailable. No production build, target timing, SIL/HIL or flight test is reported.
+
+### Source diff for this Euler follow-up
+
+The following is the scoped zero-context source/configuration diff against `5db05fe`. The cumulative handoff also carries the earlier authorized QRBP corrections.
+
+```diff
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+index 9b2fd52..11ad382 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+@@ -67,2 +67,2 @@ using namespace _adaptive_laws_;
+-//              + 27 rotational reference/integral/K states + 36 moment coefficients.
+-#define NSI 148
++//              + 27 rotational reference/integral/K states + 42 moment coefficients.
++#define NSI 154
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+index 14cb87d..60603de 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+@@ -113 +113,2 @@ struct controller_internal_paramters
+-    Matrix<double, 12, 12> Gamma_Theta_rot;
++    // Row gain: baseline torque (3), gyro/aero functions (9), square differences (2).
++    Matrix<double, 14, 14> Gamma_Theta_rot;
+@@ -118,0 +120,6 @@ struct controller_internal_paramters
++    // Euler composite-error energy weights, derived once from the configured gains.
++    double lambda_rot;                       // [1/s] rate-reference decay bound
++    Matrix<double, 3, 3> D_rot;               // Body-rate dissipation
++    Matrix<double, 3, 3> H_eta_rot;           // Euler-error energy weight
++    Matrix<double, 3, 3> H_integral_rot;      // Euler integral/error cross weight
++
+@@ -168 +175 @@ struct controller_internal_paramters
+-    _projection_operator_::_ball_::DiscreteProjection<12> discrete_projection_Theta_rot;
++    _projection_operator_::_ball_::DiscreteProjection<14> discrete_projection_Theta_rot;
+@@ -213 +220 @@ struct controller_integrated_state_members
+-    // Rotational Adaptive gains for r
++    // Direct body-torque gain multiplying composite target acceleration.
+@@ -216,2 +223,3 @@ struct controller_integrated_state_members
+-    // Rotational Adaptive gains for Theta
+-    Matrix<double, 12, 3> Theta_hat_rot;
++    // Direct moment coefficients; columns are body-torque outputs. Rows 0-11
++    // retain baseline/gyro/aero order; rows 12-13 multiply square-rate differences.
++    Matrix<double, 14, 3> Theta_hat_rot;
+@@ -240 +248,4 @@ struct controller_internal_members
+-    Matrix<double, 3, 3> Jacobian;
++    Matrix<double, 3, 3> Jacobian;             // E(eta): Euler rates to body rates
++    Matrix<double, 3, 3> Jacobian_inv;         // E(eta)^-1 on the nonsingular Euler chart
++    Matrix<double, 3, 3> Jacobian_dot;
++    Matrix<double, 3, 1> eta_rot_rate;         // Measured Euler rates [rad/s]
+@@ -330,0 +342,5 @@ struct controller_internal_members
++    // Composite body-rate error s = omega - omega_ref + lambda * E * e_eta.
++    Matrix<double, 3, 1> s_rot;               // [rad/s], drives rotational adaptation
++    Matrix<double, 3, 1> omega_rot_c;         // [rad/s], composite target in current body axes
++    Matrix<double, 3, 1> alpha_rot_c;         // [rad/s^2], target derivative using command-filter rates
++
+@@ -341,2 +357,2 @@ struct controller_internal_members
+-    Matrix<double, 9, 1> inner_loop_regressor;
+-    Matrix<double, 12, 1> augmented_inner_loop_regressor;
++    Matrix<double, 11, 1> inner_loop_regressor;
++    Matrix<double, 14, 1> augmented_inner_loop_regressor;
+@@ -347 +363 @@ struct controller_internal_members
+-    // Rotational Adaptive gains for r for integration
++    // Derivative of the direct composite-acceleration gain.
+@@ -351 +367 @@ struct controller_internal_members
+-    Matrix<double, 12, 3> Theta_hat_rot_dot;
++    Matrix<double, 14, 3> Theta_hat_rot_dot;
+diff --git a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+index b137625..cd40a1a 100644
+--- a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
++++ b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+@@ -158 +158 @@
+-        "_comment": "12x12 row gain matching the 3 baseline-torque entries and 9 gyro/aerodynamic functions. Every matrix entry is consumed by the rotational parameter reader.",
++        "_comment": "14x14 row gain: baseline torque (3), mixed gyro products (3), aerodynamic functions (6), then wx^2-wz^2 and wy^2-wz^2. Existing entries are retained; the two added rows use the same scalar gain.",
+@@ -161,12 +161,14 @@
+-          [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++          [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+index d49e3f5..5736fd3 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+@@ -103,2 +103,2 @@ void mrac_omega::read_params(const std::string& jsonFile) {
+-	// Three baseline-torque entries plus nine gyro/aerodynamic functions.
+-	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
++	// Three baseline-torque entries plus eleven full-inertia gyro/aerodynamic functions.
++	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 14, 14>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
+@@ -213,0 +214,27 @@ void mrac_omega::init() {
++
++	// Use the rate-reference energy decay to choose the composite-error coefficient.
++	// All factorizations and gain compatibility checks occur before control starts.
++	const auto positive_definite = [](const Matrix3d& value) {
++		return value.allFinite() && value.isApprox(value.transpose(), 1e-12)
++			&& Eigen::LLT<Matrix3d>(value).info() == Eigen::Success;
++	};
++	if (!positive_definite(cip.P_rot) || !positive_definite(cip.Q_rot))
++		throw std::invalid_argument("Euler rotational reference requires symmetric positive definite P and Q.");
++	const Eigen::GeneralizedSelfAdjointEigenSolver<Matrix3d> reference_decay(cip.Q_rot, cip.P_rot);
++	if (reference_decay.info() != Eigen::Success)
++		throw std::invalid_argument("Euler rotational reference decay could not be computed.");
++	cip.lambda_rot = 0.5 * reference_decay.eigenvalues().minCoeff();
++
++	// Symmetric torque/energy weights account for the full nominal inertia.
++	// For diagonal inertia, these recover the configured PID coefficients at zero attitude.
++	const Matrix3d damping = inertia_matrix_q * (cip.Kd_rot - cip.lambda_rot * Matrix3d::Identity());
++	const Matrix3d stiffness = inertia_matrix_q * (cip.Kp_rot - cip.lambda_rot * cip.Kd_rot
++		+ cip.lambda_rot * cip.lambda_rot * Matrix3d::Identity());
++	const Matrix3d integral = inertia_matrix_q * cip.Ki_rot;
++	cip.D_rot = 0.5 * (damping + damping.transpose());
++	cip.H_eta_rot = 0.5 * (stiffness + stiffness.transpose());
++	cip.H_integral_rot = 0.5 * (integral + integral.transpose());
++	if (!(cip.lambda_rot > 0.0) || !positive_definite(cip.D_rot)
++		|| !positive_definite(cip.H_integral_rot)
++		|| !positive_definite(cip.lambda_rot * cip.H_eta_rot - cip.H_integral_rot))
++		throw std::invalid_argument("Euler rotational PID gains do not admit the coupled integral/error energy.");
+@@ -356,0 +384,2 @@ void mrac_omega::compute_innner_loop_regressor()
++    // Five independent gyro functions represent omega x DeltaJ omega for any
++    // constant symmetric inertia error. Append the square differences to retain row order.
+@@ -365 +394,3 @@ void mrac_omega::compute_innner_loop_regressor()
+-                                cim.aero.states.v_norm_sq*sa*cb;
++                                cim.aero.states.v_norm_sq*sa*cb,
++                                wx*wx - wz*wz,
++                                wy*wy - wz*wz;
+@@ -547,7 +578,27 @@ void mrac_omega::compute_rotational_control()
+-	// Baseline PID controller
+-	cim.tau_rot_baseline << inertia_matrix_q * ( -cip.Kp_rot * cim.e_rot_eta               // Proportional term
+-													-cip.Kd_rot * cim.e_rot_omega          						   					 // Derivative term
+-												 	-cip.Ki_rot * csm.e_rot_eta_I          						   					 // Integral term
+-												 	+ cim.omega_rot_ref_dot)                  					   				 // Feedforward term
+-													+ cim.omega_rot.cross(inertia_matrix_q * cim.omega_rot)        // Dynamic inversion term
+-													- cim.aero.dyn.inner_loop_dynamic_inv;                		   	 // Aero inversion term
++	// Euler kinematics: omega = E(eta) * eta_dot. The inverse is analytic and
++	// valid only on the Euler chart; no attitude clip or in-flight exception is introduced.
++	const double sr = std::sin(cim.eta_rot(0));
++	const double cr = std::cos(cim.eta_rot(0));
++	const double sec_pitch = 1.0 / std::cos(cim.eta_rot(1));
++	const double tan_pitch = std::sin(cim.eta_rot(1)) * sec_pitch;
++	cim.Jacobian_inv << 1.0, sr * tan_pitch, cr * tan_pitch,
++		0.0, cr, -sr,
++		0.0, sr * sec_pitch, cr * sec_pitch;
++	cim.eta_rot_rate = cim.Jacobian_inv * cim.omega_rot;
++	cim.Jacobian_dot = jacobianMatrixDerivative(cim.eta_rot(0), cim.eta_rot(1),
++		cim.eta_rot_rate(0), cim.eta_rot_rate(1));
++
++	// Couple Euler angle/integral feedback to the body-rate error in one energy.
++	// Filtered desired Euler rates approximate eta_d_dot; their mismatch remains a residual.
++	cim.omega_rot_c = csm.omega_rot_ref - cip.lambda_rot * cim.Jacobian * cim.e_rot_eta;
++	cim.s_rot = cim.omega_rot - cim.omega_rot_c;
++	cim.alpha_rot_c = cim.omega_rot_ref_dot - cip.lambda_rot *
++		(cim.Jacobian_dot * cim.e_rot_eta + cim.Jacobian * (cim.eta_rot_rate - cim.eta_rot_rate_d));
++
++	// E^-T maps the Euler energy gradient into body torque. With s^T J s/2,
++	// it cancels the angle/rate cross term without knowing the actual constant inertia.
++	cim.tau_rot_baseline = inertia_matrix_q * cim.alpha_rot_c
++		+ cim.omega_rot.cross(inertia_matrix_q * cim.omega_rot)
++		- cim.aero.dyn.inner_loop_dynamic_inv - cip.D_rot * cim.s_rot
++		- cim.Jacobian_inv.transpose() *
++			(cip.H_eta_rot * cim.e_rot_eta + cip.H_integral_rot * csm.e_rot_eta_I);
+@@ -558,2 +609,3 @@ void mrac_omega::compute_rotational_control()
+-	// Cache the tranpose of the tracking error * P * B
+-	Eigen::Matrix<double, 1, 3> e_transpose_p_b = cim.e_rot_omega.transpose() * cip.P_rot * cip.B_rot;
++	// The torque-form energy multiplier is s^T. P_rot sets lambda at startup;
++	// multiplying by P_rot here would break cancellation for unknown full inertia.
++	const Eigen::Matrix<double, 1, 3> s_transpose = cim.s_rot.transpose();
+@@ -562 +614 @@ void mrac_omega::compute_rotational_control()
+-	cim.dead_zone_value_rotational = deadZoneModulationFunction(cim.e_rot_omega.transpose(),
++	cim.dead_zone_value_rotational = deadZoneModulationFunction(s_transpose,
+@@ -565,0 +618,2 @@ void mrac_omega::compute_rotational_control()
++	// Direct torque adaptation: K_r multiplies target acceleration, not the rate-reference input.
++	// No inertia estimate or inversion of an adaptive matrix is used.
+@@ -570 +624 @@ void mrac_omega::compute_rotational_control()
+-																								 e_transpose_p_b,
++																								 s_transpose,
+@@ -576,2 +630,2 @@ void mrac_omega::compute_rotational_control()
+-																								 cim.omega_cmd,
+-																								 e_transpose_p_b,
++																								 cim.alpha_rot_c,
++																								 s_transpose,
+@@ -584 +638 @@ void mrac_omega::compute_rotational_control()
+-																									e_transpose_p_b,
++																									s_transpose,
+@@ -630 +684 @@ void mrac_omega::compute_rotational_control()
+-												+ csm.K_hat_r_rot.transpose() * cim.omega_cmd
++												+ csm.K_hat_r_rot.transpose() * cim.alpha_rot_c
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp
+index 3da8993..a35297d 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp
+@@ -184,0 +185,6 @@ void mrac_omega_logger::logInitHeaders() {
++        << "Composite error s_x [rad/s], "
++        << "Composite error s_y [rad/s], "
++        << "Composite error s_z [rad/s], "
++        << "Composite target alpha_x [rad/s^2], "
++        << "Composite target alpha_y [rad/s^2], "
++        << "Composite target alpha_z [rad/s^2], "
+@@ -442,0 +449,6 @@ void mrac_omega_logger::logLogData() {
++        << CIM->s_rot(0) << ", "
++        << CIM->s_rot(1) << ", "
++        << CIM->s_rot(2) << ", "
++        << CIM->alpha_rot_c(0) << ", "
++        << CIM->alpha_rot_c(1) << ", "
++        << CIM->alpha_rot_c(2) << ", "
+```
+
+### Reproduce the coupled Euler checks
+
+Save the next block as `check_euler_qrbp.py` outside the repository and run `python check_euler_qrbp.py /absolute/path/to/checkout`. It requires the repository's existing Eigen/JSON files and a C++17 compiler. An optional second argument supplies another existing `src/acsl_flight/include/utils` dependency directory. The bundled history includes `5db05fe` for the gain-value comparison. It writes temporary host fixtures beside the script and does not alter the checkout.
+
+```python
+from pathlib import Path
+import re, subprocess, sys, json
+root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent/'euler_qrbp_validation';out.mkdir(exist_ok=True)
+inc=root/'src/acsl_flight/include';rel=Path('control/platforms/qrbp/control_algorithms/MRAC_OMEGA')
+source=(root/'src/acsl_flight/src'/rel/'MRAC_OMEGA.cpp').read_text()
+def fn(s,token):
+ i=s.index(token);b=s.index('{',i)+1;depth=1
+ while depth:depth+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[i:b]
+h=(inc/'utils/flightstack_helpers/helper_functions.hpp').read_text()
+helpers='\n'.join(fn(h,t) for t in [
+ 'template<typename Scalar, int Rows, int Cols>\n    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix',
+ 'template <typename Scalar>\n    inline Eigen::Matrix<Scalar, 3, 3> jacobianMatrix(',
+ 'template <typename Scalar>\n    inline Eigen::Matrix<Scalar, 3, 3> jacobianMatrixDerivative('])
+# Preserve the production yaw-error definition and adaptive-law expression.
+helpers+='\n'+fn(h,'template <typename T>\n    inline T wrapAngleToMinusPiAndPi(')
+idx=h.index('makeYawAngularErrorContinuous(');a=h.rfind('template',0,idx);helpers+='\n'+fn(h,h[a:idx+len('makeYawAngularErrorContinuous(')])
+laws=(inc/'utils/adaptive_laws/adaptive_laws.hpp').read_text();helpers+='\n'+fn(laws,'template <typename Der1, typename Der2, typename Der3, typename Der4>\ninline auto AdaptiveLawDeadZoneEMod')
+aero=(inc/'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp').read_text()
+types='namespace _qrbp_ {\n'+'\n'.join(fn(aero,'struct '+n)+';' for n in ['AeroStates','AeroCoeff','AeroDynamicMembers'])+'\n}\n'
+members=re.sub(r'#include "(?:qrbp|aero_qrbp)\.hpp"[^\n]*','',(inc/rel/'MRAC_OMEGA_members.hpp').read_text())
+platform=re.sub(r'/\*.*?\*/','',(inc/'control/platforms/qrbp/qrbp.hpp').read_text(),flags=re.S)
+J=re.search(r'const Eigen::Matrix3d inertia_matrix_q.*?finished\(\);',platform,re.S).group(0)
+init=fn(source,'void mrac_omega::init()');weights=init[init.index('\tcip.P_rot ='):].rsplit('}',1)[0]
+startup=fn(init,'if constexpr (_config_param_::USE_PROJECTION_OPERATOR)')
+methods='\n'.join(fn(source,'void mrac_omega::'+n).replace('mrac_omega::','Harness::') for n in ['read_params','compute_innner_loop_regressor','compute_rotational_control'])
+# No numerical gain retuning: compare parsed values, allowing only the appended identity rows.
+p=root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json'
+old=json.loads(subprocess.check_output(['git','show','5db05fe:'+str(p.relative_to(root))],cwd=root,text=True));new=json.loads(p.read_text())
+def clean(x):
+ if isinstance(x,dict):return {k:clean(v) for k,v in x.items() if not k.startswith('_')}
+ if isinstance(x,list):return [clean(v) for v in x]
+ return x
+old,new=clean(old),clean(new);g=new['ROTATIONAL']['Gamma_Theta_rotational'];m=g['matrix']
+assert len(m)==14 and all(len(v)==14 for v in m)
+assert all(m[i][j]==float(i==j) for i in range(14) for j in range(14))
+g['matrix']=[row[:12] for row in m[:12]];assert old==new
+(out/'boost').mkdir(exist_ok=True);(out/'boost/array.hpp').write_text('#pragma once\n#include <array>\nnamespace boost {template<class T,std::size_t N>using array=std::array<T,N>;}\n')
+code=r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#define EIGEN_INITIALIZE_MATRICES_BY_ZERO
+#include <Eigen/Dense>
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <iostream>
+#include <iomanip>
+#include <chrono>
+#include <random>
+#include "projection_operator.hpp"
+#include "deadzone_opertator.hpp"
+using namespace Eigen;using namespace _deadzone_operator_;
+namespace _config_param_ {constexpr bool USE_PROJECTION_OPERATOR=PROJECTION_ENABLED;}
+'''+J+'\n'+helpers+'\n'+types+members+r'''
+using namespace _qrbp_::_mrac_omega_;
+// Independent fixed-size Lyapunov solver for the production startup weights.
+Matrix3d RealContinuousLyapunovEquation(const Matrix3d&A,const Matrix3d&Q){
+ Matrix<double,9,9>L;for(int j=0;j<9;++j){Matrix3d X=Matrix3d::Zero();X.data()[j]=1.;Matrix3d Y=A.transpose()*X+X*A;L.col(j)=Map<Matrix<double,9,1>>(Y.data());}
+ const Matrix<double,9,1> rhs=-Map<const Matrix<double,9,1>>(Q.data());const Matrix<double,9,1>x=L.fullPivLu().solve(rhs);
+ return Map<const Matrix3d>(x.data());
+}
+struct Harness {
+ controller_internal_paramters cip{};controller_internal_members cim{};controller_integrated_state_members csm{};
+ void read_params(const std::string&);void compute_innner_loop_regressor();void compute_rotational_control();
+ void initialize(){cip.A_ref_rot=-cip.Kp_omega_ref;cip.B_ref_rot.setIdentity();WEIGHTS STARTUP}
+ void calculate(){cim.Jacobian=jacobianMatrix(cim.eta_rot(0),cim.eta_rot(1));cim.omega_rot_d=cim.Jacobian*cim.eta_rot_rate_d;compute_innner_loop_regressor();compute_rotational_control();}
+};
+'''+methods+r'''
+int checks=0,active=0;double worst_identity=0,worst_energy=0;
+void check(bool ok,const char* message){++checks;if(!ok)throw std::runtime_error(message);}
+template<class A,class B>void close(const A&a,const B&b,const char*msg,double tol=1e-10){const double d=(a-b).norm()/(1+a.norm()+b.norm());worst_identity=std::max(worst_identity,d);check(d<tol,msg);}
+Matrix<double,14,3> idealTheta(const Matrix3d&dJ,const Matrix<double,3,6>&aero){
+ const double a=dJ(0,0),b=dJ(1,1),c=dJ(2,2),d=dJ(0,1),e=dJ(0,2),f=dJ(1,2);
+ Matrix<double,3,5>g;g<<c-b,-d,e,0,f,d,a-c,-f,-e,0,-e,f,b-a,d,-d;
+ Matrix<double,14,3>th=Matrix<double,14,3>::Zero();th.middleRows<3>(3)=-g.leftCols<3>().transpose();th.middleRows<6>(6)=aero.transpose();th.bottomRows<2>()=-g.rightCols<2>().transpose();return th;
+}
+template<class X,class G>double energyRate(const X&error,const G&gamma,const X&dot){return error.cwiseProduct(gamma.ldlt().solve(dot)).sum();}
+Vector3d eulerRate(const Vector3d&e,const Vector3d&w){return jacobianMatrix(e(0),e(1)).fullPivLu().solve(w);}
+Matrix<double,6,1> plant(const Matrix<double,6,1>&x,const Vector3d&tau,const Matrix3d&J){
+ Matrix<double,6,1>dx;dx.head<3>()=eulerRate(x.head<3>(),x.tail<3>());dx.tail<3>()=J.ldlt().solve(tau-x.tail<3>().cross(J*x.tail<3>()));return dx;
+}
+int main(int argc,char**argv){
+ if(argc!=2)return 2;
+ Harness h;h.read_params(argv[1]);h.initialize();
+ check(std::abs(h.cip.lambda_rot-.99)<1e-12,"configured decay");
+ static_assert(decltype(h.csm.Theta_hat_rot)::RowsAtCompileTime==14);
+ Matrix<double,6,6>H;H<<h.cip.lambda_rot*h.cip.H_integral_rot,h.cip.H_integral_rot,h.cip.H_integral_rot,h.cip.H_eta_rot;
+ check(H.llt().info()==Success,"coupled integral/angle storage SPD");
+ std::cout<<std::setprecision(12)<<"lambda="<<h.cip.lambda_rot<<" min(H)="<<SelfAdjointEigenSolver<Matrix<double,6,6>>(H).eigenvalues().minCoeff()<<"\n";
+ // Startup failures must not require a flight-time branch or change a gain.
+ for(int k=0;k<3;++k){Harness bad;bad.read_params(argv[1]);if(k==0)bad.cip.Ki_rot=-bad.cip.Ki_rot;if(k==1)bad.cip.Kd_rot.setZero();if(k==2)bad.cip.Kp_rot.setZero();bool rejected=false;try{bad.initialize();}catch(const std::invalid_argument&){rejected=true;}check(rejected,"incompatible energy weights rejected at startup");}
+ std::srand(321210);std::mt19937 gen(321210);std::uniform_real_distribution<double>u(-1,1);
+ Eigen::internal::set_is_malloc_allowed(false);
+ for(int n=0;n<5000;++n){
+  h.cim.eta_rot<<1.3*u(gen),1.1*u(gen),3.14*u(gen);h.cim.eta_rot_d=h.cim.eta_rot-Vector3d(.6*u(gen),.4*u(gen),.8*u(gen));
+  h.cim.omega_rot=5*Vector3d::Random();if(n<3){h.cim.omega_rot.setZero();h.cim.omega_rot(n)=3.;}
+  h.csm.omega_rot_ref=Vector3d::Random();h.csm.e_rot_eta_I=.3*Vector3d::Random();h.csm.e_rot_omega_ref_I=.2*Vector3d::Random();
+  const Vector3d true_rate=.4*Vector3d::Random(),filter_error=.1*Vector3d::Random();h.cim.eta_rot_rate_d=true_rate+filter_error;
+  h.cim.alpha_rot_d=.2*Vector3d::Random();h.cim.aero.states.alpha=3.14*u(gen);h.cim.aero.states.beta=1.57*u(gen);h.cim.aero.states.v_norm_sq=25*std::abs(u(gen));
+  h.cim.aero.dyn.inner_loop_dynamic_inv=.01*Vector3d::Random();
+  Matrix3d dJ=.001*Matrix3d::Random();dJ=(.5*(dJ+dJ.transpose())).eval();const Matrix3d J=inertia_matrix_q+dJ;
+  Matrix<double,3,6>C=.001*Matrix<double,3,6>::Random();const auto thstar=idealTheta(dJ,C);
+  check(thstar.norm()<.15&&dJ.norm()<.15&&J.llt().info()==Success,"full SPD inertia and feasible ideal coefficients");
+  for(auto m:{&h.csm.K_hat_x_rot,&h.csm.K_hat_r_rot}){m->setRandom();*m*=(n%2?.20:.1)/m->norm();}
+  h.csm.Theta_hat_rot.setRandom();h.csm.Theta_hat_rot*=(n%2?.20:.1)/h.csm.Theta_hat_rot.norm();
+  h.calculate();const auto&v=h.cim;const auto&p=h.cip;
+  close(v.Jacobian_inv*v.Jacobian,Matrix3d::Identity(),"Euler inverse including finite roll/pitch");
+  const double dt=1e-6;close(v.Jacobian_dot,(jacobianMatrix(v.eta_rot(0)+dt*v.eta_rot_rate(0),v.eta_rot(1)+dt*v.eta_rot_rate(1))-jacobianMatrix(v.eta_rot(0)-dt*v.eta_rot_rate(0),v.eta_rot(1)-dt*v.eta_rot_rate(1)))/(2*dt),"analytic E derivative",2e-8);
+  const Vector3d aero_res=C*v.inner_loop_regressor.segment<6>(3);
+  close(-thstar.transpose()*v.augmented_inner_loop_regressor,v.omega_rot.cross(dJ*v.omega_rot)-aero_res,"complete gyro/aero torque matching");
+  const Vector3d desired_comp=dJ*v.alpha_rot_c+v.omega_rot.cross(dJ*v.omega_rot)-aero_res;
+  close(dJ.transpose()*v.alpha_rot_c-thstar.transpose()*v.augmented_inner_loop_regressor,desired_comp,"direct inertia acceleration matching");
+  const Vector3d edot=v.eta_rot_rate-true_rate;
+  const Vector3d ac_true=v.omega_rot_ref_dot-p.lambda_rot*(v.Jacobian_dot*v.e_rot_eta+v.Jacobian*edot);
+  const Vector3d sdot=J.ldlt().solve(v.tau_rot-v.omega_rot.cross(J*v.omega_rot)+v.aero.dyn.inner_loop_dynamic_inv+aero_res)-ac_true;
+  const Vector3d g=p.H_eta_rot*v.e_rot_eta+p.H_integral_rot*h.csm.e_rot_eta_I;
+  const double Udot=(p.lambda_rot*p.H_integral_rot*h.csm.e_rot_eta_I+p.H_integral_rot*v.e_rot_eta).dot(v.e_rot_eta)+g.dot(edot);
+  const Matrix3d ex=h.csm.K_hat_x_rot,er=h.csm.K_hat_r_rot-dJ;
+  const Matrix<double,14,3>et=h.csm.Theta_hat_rot-thstar;
+  const double actual=v.s_rot.dot(J*sdot)+Udot+energyRate(ex,p.Gamma_x_rot,v.K_hat_x_rot_dot)+energyRate(er,p.Gamma_r_rot,v.K_hat_r_rot_dot)+energyRate(et,p.Gamma_Theta_rot,v.Theta_hat_rot_dot);
+  const double cross=v.s_rot.dot(ex.transpose()*v.omega_rot+er.transpose()*v.alpha_rot_c-et.transpose()*v.augmented_inner_loop_regressor);
+  const double leakage=-v.dead_zone_value_rotational*v.s_rot.norm()*(p.sigma_x_rotational*ex.cwiseProduct(h.csm.K_hat_x_rot).sum()+p.sigma_r_rotational*er.cwiseProduct(h.csm.K_hat_r_rot).sum()+p.sigma_Theta_rotational*et.cwiseProduct(h.csm.Theta_hat_rot).sum());
+  const double expected=-v.s_rot.dot(p.D_rot*v.s_rot)-v.e_rot_eta.dot((p.lambda_rot*p.H_eta_rot-p.H_integral_rot)*v.e_rot_eta)+(1-v.dead_zone_value_rotational)*cross+leakage+g.dot(v.Jacobian_inv*h.csm.omega_rot_ref-true_rate)+v.s_rot.dot(J*(p.lambda_rot*v.Jacobian*filter_error));
+  const double error=(actual-expected)/(1+std::abs(actual)+std::abs(expected));worst_energy=std::max(worst_energy,error);
+  if constexpr(PROJECTION_ENABLED)check(error<2e-10,"joint Lyapunov derivative including robustification, command residuals, weighted projection");else check(std::abs(error)<2e-10,"exact joint Lyapunov derivative without projection");
+  active+=v.proj_op_activated_K_hat_x_rotational+v.proj_op_activated_K_hat_r_rotational+v.proj_op_activated_Theta_hat_rotational;
+ }
+ // At zero attitude with diagonal nominal inertia the compensated weights recover PID coefficients.
+ const Matrix3d Jd=inertia_matrix_q.diagonal().asDiagonal(),I=Matrix3d::Identity();const double l=h.cip.lambda_rot;
+ close(Jd*(h.cip.Kd_rot-l*I)+l*Jd,Jd*h.cip.Kd_rot,"diagonal small-error damping equivalence");
+ close(l*Jd*(h.cip.Kd_rot-l*I)+Jd*(h.cip.Kp_rot-l*h.cip.Kd_rot+l*l*I),Jd*h.cip.Kp_rot,"diagonal small-error stiffness equivalence");
+ Eigen::internal::set_is_malloc_allowed(true);
+ // Sampled rigid-body fixtures: actual rotational law and retained 100 Hz held updates.
+ // Static commands make all existing derivative-filter outputs zero after settling.
+ for(int scenario=0;scenario<4;++scenario){
+  Harness sim;sim.read_params(argv[1]);sim.initialize();sim.cim.eta_rot_d<<0,0,(scenario==0?0.:2.8);
+  sim.cim.eta_rot=sim.cim.eta_rot_d+Vector3d(scenario==0?1.0471975512:.4,scenario==2?.35:0.,scenario==3?2.9:.1);
+  sim.cim.eta_rot(2)=wrapAngleToMinusPiAndPi(sim.cim.eta_rot(2));
+  Matrix3d J=inertia_matrix_q;if(scenario>0){J(0,2)+=.0002;J(2,0)+=.0002;J(1,1)*=1.02;}
+  double max_pitch=0,max_theta=0;Eigen::internal::set_is_malloc_allowed(false);
+  for(int tick=0;tick<10000;++tick){
+   sim.calculate();const Vector3d tau=sim.cim.tau_rot;
+   Matrix<double,6,1>x;x<<sim.cim.eta_rot,sim.cim.omega_rot;
+   for(int k=0;k<5;++k){const auto k1=plant(x,tau,J);const auto k2=plant((x+.001*k1).eval(),tau,J);const auto k3=plant((x+.001*k2).eval(),tau,J);const auto k4=plant((x+.002*k3).eval(),tau,J);x+=.002/6*(k1+2*k2+2*k3+k4);}
+   x(2)=wrapAngleToMinusPiAndPi(x(2));
+   sim.cim.eta_rot=x.head<3>();sim.cim.omega_rot=x.tail<3>();
+   sim.csm.e_rot_eta_I+=.01*sim.cim.e_rot_eta;sim.csm.e_rot_omega_ref_I+=.01*sim.cim.e_rot_omega_ref;sim.csm.omega_rot_ref+=.01*sim.cim.omega_rot_ref_dot;
+   sim.csm.K_hat_x_rot+=.01*sim.cim.K_hat_x_rot_dot;sim.csm.K_hat_r_rot+=.01*sim.cim.K_hat_r_rot_dot;sim.csm.Theta_hat_rot+=.01*sim.cim.Theta_hat_rot_dot;
+   if constexpr(PROJECTION_ENABLED){sim.cip.discrete_projection_x_rot.project(sim.csm.K_hat_x_rot);sim.cip.discrete_projection_r_rot.project(sim.csm.K_hat_r_rot);sim.cip.discrete_projection_Theta_rot.project(sim.csm.Theta_hat_rot);}
+   max_pitch=std::max(max_pitch,std::abs(x(1)));max_theta=std::max(max_theta,sim.csm.Theta_hat_rot.norm());
+   check(x.allFinite()&&std::abs(x(1))<1.5,"sampled fixture stays finite in its Euler chart");
+  }
+  sim.calculate();Eigen::internal::set_is_malloc_allowed(true);
+  check(sim.cim.e_rot_eta.norm()<.03&&sim.cim.s_rot.norm()<.03,"sampled static-command error decay");
+  if constexpr(PROJECTION_ENABLED)check(max_theta<=.25,"sampled parameter containment");
+  std::cout<<"sampled scenario "<<scenario<<": angle error "<<sim.cim.e_rot_eta.norm()<<", s "<<sim.cim.s_rot.norm()<<", peak pitch "<<max_pitch<<", peak Theta "<<max_theta<<"\n";
+ }
+ std::cout<<"PASS projection="<<PROJECTION_ENABLED<<" checks="<<checks<<" active projections="<<active<<" identity residual="<<worst_identity<<" upper energy residual="<<worst_energy<<"\n";
+}
+'''
+code=code.replace('WEIGHTS',weights).replace('STARTUP',startup);(out/'check.cpp').write_text(code)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
+for enabled in [1,0]:
+ binary=out/('check_'+str(enabled))
+ cmd=['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-DPROJECTION_ENABLED='+str(enabled),'-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(out),'-I'+str(inc/'utils/flightstack_helpers'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'check.cpp'),'-o',str(binary)]
+ subprocess.run(cmd,check=True);subprocess.run([str(binary),str(p)],check=True)
+```
+
+### Reproduce the dimension-adjusted regression checks
+
+The historical regressor/FS-028/WNG-003 blocks earlier in this document retain their original dimensions and results. Save the following driver as `check_euler_regressions.py` outside the repository. Run `python check_euler_regressions.py /absolute/path/to/checkout`, optionally followed by an existing dependency directory. It extracts those historical blocks and adjusts only their expected dimensions/offsets for the current controller. It runs all three by default; after an explicit dependency path, optional names `regressor`, `containment` and `projection` select individual suites. It does not edit the checkout. The regressor block produces the same C++ fixture as the executed dimension-adjusted harness; the two projection blocks match their executed scripts with the stated dimension substitutions.
+
+```python
+from pathlib import Path
+import re, subprocess, sys
+root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent
+text=(root/'docs/audit-review/2026-12-10/Findings.md').read_text()
+blocks=re.findall(r'^```python\n(.*?)^```',text,re.M|re.S)
+selected=set(sys.argv[3:]) if len(sys.argv)>3 else {'regressor','containment','projection'}
+for name,needle in [('regressor','oldbasis=fn(old,'),('containment',"out = Path(__file__).resolve().parent / 'fs028_qrbp_validation'"),('projection',"root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent/'wng003_qrbp_validation'")]:
+ if name not in selected:continue
+ matches=[b for b in blocks if any(line.startswith(needle) for line in b.splitlines())];assert len(matches)==1,(name,len(matches));code=matches[0]
+ if name=='regressor':
+  code=code.replace('Gamma_Theta_rot.rows()==12','Gamma_Theta_rot.rows()==14').replace('h.cip.Gamma_Theta_rot,0.01*Matrix<double,12,12>','h.cip.Gamma_Theta_rot,0.01*Matrix<double,14,14>').replace('NSI==148','NSI==154').replace('Theta_hat_rot(11,2)==147.25','Theta_hat_rot(13,2)==153.25').replace('h.dy[147]','h.dy[153]')
+ elif name=='containment':code=code.replace('148','154')
+ else:code=code.replace('Matrix<double,117,1>','Matrix<double,123,1>')
+ p=out/('check_euler_'+name+'.py');p.write_text(code)
+ command=[sys.executable,str(p),str(root)]
+ if len(sys.argv)>2:command.append(sys.argv[2])
+ subprocess.run(command,check=True)
+```

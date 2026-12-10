@@ -100,8 +100,8 @@ void mrac_omega::read_params(const std::string& jsonFile) {
 	cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);	
 	cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
 	cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
-	// Three baseline-torque entries plus nine gyro/aerodynamic functions.
-	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
+	// Three baseline-torque entries plus eleven full-inertia gyro/aerodynamic functions.
+	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 14, 14>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
 	cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
 
 	// Robustification Parameters
@@ -211,6 +211,33 @@ void mrac_omega::init() {
 
 	// Solve the continuous Lyapunov eequation to compute P_rotational
 	cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
+
+	// Use the rate-reference energy decay to choose the composite-error coefficient.
+	// All factorizations and gain compatibility checks occur before control starts.
+	const auto positive_definite = [](const Matrix3d& value) {
+		return value.allFinite() && value.isApprox(value.transpose(), 1e-12)
+			&& Eigen::LLT<Matrix3d>(value).info() == Eigen::Success;
+	};
+	if (!positive_definite(cip.P_rot) || !positive_definite(cip.Q_rot))
+		throw std::invalid_argument("Euler rotational reference requires symmetric positive definite P and Q.");
+	const Eigen::GeneralizedSelfAdjointEigenSolver<Matrix3d> reference_decay(cip.Q_rot, cip.P_rot);
+	if (reference_decay.info() != Eigen::Success)
+		throw std::invalid_argument("Euler rotational reference decay could not be computed.");
+	cip.lambda_rot = 0.5 * reference_decay.eigenvalues().minCoeff();
+
+	// Symmetric torque/energy weights account for the full nominal inertia.
+	// For diagonal inertia, these recover the configured PID coefficients at zero attitude.
+	const Matrix3d damping = inertia_matrix_q * (cip.Kd_rot - cip.lambda_rot * Matrix3d::Identity());
+	const Matrix3d stiffness = inertia_matrix_q * (cip.Kp_rot - cip.lambda_rot * cip.Kd_rot
+		+ cip.lambda_rot * cip.lambda_rot * Matrix3d::Identity());
+	const Matrix3d integral = inertia_matrix_q * cip.Ki_rot;
+	cip.D_rot = 0.5 * (damping + damping.transpose());
+	cip.H_eta_rot = 0.5 * (stiffness + stiffness.transpose());
+	cip.H_integral_rot = 0.5 * (integral + integral.transpose());
+	if (!(cip.lambda_rot > 0.0) || !positive_definite(cip.D_rot)
+		|| !positive_definite(cip.H_integral_rot)
+		|| !positive_definite(cip.lambda_rot * cip.H_eta_rot - cip.H_integral_rot))
+		throw std::invalid_argument("Euler rotational PID gains do not admit the coupled integral/error energy.");
 }
 
 // Function to update all the states
@@ -354,6 +381,8 @@ void mrac_omega::compute_innner_loop_regressor()
     double wy = cim.omega_rot(1);
     double wz = cim.omega_rot(2);
 
+    // Five independent gyro functions represent omega x DeltaJ omega for any
+    // constant symmetric inertia error. Append the square differences to retain row order.
     cim.inner_loop_regressor << wy*wz,
                                 wx*wz,
                                 wx*wy,
@@ -362,7 +391,9 @@ void mrac_omega::compute_innner_loop_regressor()
                                 cim.aero.states.v_norm_sq*sb,
                                 cim.aero.states.v_norm_sq*cb,
                                 cim.aero.states.v_norm_sq*sa*sb,
-                                cim.aero.states.v_norm_sq*sa*cb;
+                                cim.aero.states.v_norm_sq*sa*cb,
+                                wx*wx - wz*wz,
+                                wy*wy - wz*wz;
 }
 
 // Function to compute the outerloop control in I
@@ -544,44 +575,67 @@ void mrac_omega::compute_rotational_control()
 	// Compute the derivative of the reference angular velocity
 	cim.omega_rot_ref_dot << cip.A_ref_rot * csm.omega_rot_ref + cip.B_ref_rot * cim.omega_cmd;
 
-	// Baseline PID controller
-	cim.tau_rot_baseline << inertia_matrix_q * ( -cip.Kp_rot * cim.e_rot_eta               // Proportional term
-													-cip.Kd_rot * cim.e_rot_omega          						   					 // Derivative term
-												 	-cip.Ki_rot * csm.e_rot_eta_I          						   					 // Integral term
-												 	+ cim.omega_rot_ref_dot)                  					   				 // Feedforward term
-													+ cim.omega_rot.cross(inertia_matrix_q * cim.omega_rot)        // Dynamic inversion term
-													- cim.aero.dyn.inner_loop_dynamic_inv;                		   	 // Aero inversion term
+	// Euler kinematics: omega = E(eta) * eta_dot. The inverse is analytic and
+	// valid only on the Euler chart; no attitude clip or in-flight exception is introduced.
+	const double sr = std::sin(cim.eta_rot(0));
+	const double cr = std::cos(cim.eta_rot(0));
+	const double sec_pitch = 1.0 / std::cos(cim.eta_rot(1));
+	const double tan_pitch = std::sin(cim.eta_rot(1)) * sec_pitch;
+	cim.Jacobian_inv << 1.0, sr * tan_pitch, cr * tan_pitch,
+		0.0, cr, -sr,
+		0.0, sr * sec_pitch, cr * sec_pitch;
+	cim.eta_rot_rate = cim.Jacobian_inv * cim.omega_rot;
+	cim.Jacobian_dot = jacobianMatrixDerivative(cim.eta_rot(0), cim.eta_rot(1),
+		cim.eta_rot_rate(0), cim.eta_rot_rate(1));
+
+	// Couple Euler angle/integral feedback to the body-rate error in one energy.
+	// Filtered desired Euler rates approximate eta_d_dot; their mismatch remains a residual.
+	cim.omega_rot_c = csm.omega_rot_ref - cip.lambda_rot * cim.Jacobian * cim.e_rot_eta;
+	cim.s_rot = cim.omega_rot - cim.omega_rot_c;
+	cim.alpha_rot_c = cim.omega_rot_ref_dot - cip.lambda_rot *
+		(cim.Jacobian_dot * cim.e_rot_eta + cim.Jacobian * (cim.eta_rot_rate - cim.eta_rot_rate_d));
+
+	// E^-T maps the Euler energy gradient into body torque. With s^T J s/2,
+	// it cancels the angle/rate cross term without knowing the actual constant inertia.
+	cim.tau_rot_baseline = inertia_matrix_q * cim.alpha_rot_c
+		+ cim.omega_rot.cross(inertia_matrix_q * cim.omega_rot)
+		- cim.aero.dyn.inner_loop_dynamic_inv - cip.D_rot * cim.s_rot
+		- cim.Jacobian_inv.transpose() *
+			(cip.H_eta_rot * cim.e_rot_eta + cip.H_integral_rot * csm.e_rot_eta_I);
 
 	// Compute the augmented regressor vector
 	cim.augmented_inner_loop_regressor << cim.tau_rot_baseline, cim.inner_loop_regressor;
 
-	// Cache the tranpose of the tracking error * P * B
-	Eigen::Matrix<double, 1, 3> e_transpose_p_b = cim.e_rot_omega.transpose() * cip.P_rot * cip.B_rot;
+	// The torque-form energy multiplier is s^T. P_rot sets lambda at startup;
+	// multiplying by P_rot here would break cancellation for unknown full inertia.
+	const Eigen::Matrix<double, 1, 3> s_transpose = cim.s_rot.transpose();
 
 	// Computing the scalar value output from the dead-zone modification modulation function
-	cim.dead_zone_value_rotational = deadZoneModulationFunction(cim.e_rot_omega.transpose(),
+	cim.dead_zone_value_rotational = deadZoneModulationFunction(s_transpose,
 																															cip.dead_zone_delta_rotational,
 																															cip.dead_zone_e0_rotational);
 
+	// Direct torque adaptation: K_r multiplies target acceleration, not the rate-reference input.
+	// No inertia estimate or inversion of an adaptive matrix is used.
 	// Adaptive laws
 	cim.K_hat_x_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_x_rot,
 																								 cim.dead_zone_value_rotational,
 																								 cim.omega_rot,
-																								 e_transpose_p_b,
+																								 s_transpose,
 																								 cip.sigma_x_rotational,
 																								 csm.K_hat_x_rot);
 
 	cim.K_hat_r_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_r_rot,
 																								 cim.dead_zone_value_rotational,
-																								 cim.omega_cmd,
-																								 e_transpose_p_b,
+																								 cim.alpha_rot_c,
+																								 s_transpose,
 																								 cip.sigma_r_rotational,
 																								 csm.K_hat_r_rot);
 
 	cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_rot,
 																								  cim.dead_zone_value_rotational,
 																									-cim.augmented_inner_loop_regressor,
-																									e_transpose_p_b,
+																									s_transpose,
 																									cip.sigma_Theta_rotational,
 																									csm.Theta_hat_rot);	
 
@@ -627,7 +681,7 @@ void mrac_omega::compute_rotational_control()
 
 	// Adaptive control law
 	cim.tau_rot_adaptive << csm.K_hat_x_rot.transpose() * cim.omega_rot
-												+ csm.K_hat_r_rot.transpose() * cim.omega_cmd
+												+ csm.K_hat_r_rot.transpose() * cim.alpha_rot_c
 												- csm.Theta_hat_rot.transpose() * cim.augmented_inner_loop_regressor;			
 
 	// Total rotational control input
