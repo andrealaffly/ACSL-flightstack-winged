@@ -2,7 +2,9 @@
 
 ## Current increment: CS-07 / FS-032 QRBP review
 
-This increment starts at **dev `1237648`** and corrects only QRBP `MRAC_OMEGA`'s regressor and associated dimensions. It removes the three repeated aerodynamic blocks, corrects the side-force direction through the existing frame matrices, and reconciles both Theta gain arrays to 12-by-12. Orthonormal reduction preserves the effective adaptation rate, leakage and spherical parameter norm for the shipped equal gains and zero initial estimates. The side-force correction deliberately changes the erroneous function. The packed state count is 148, down from 202; CSV Theta columns fall from 90 to 36. Use the new column headers. The 100 Hz rate, numerical tuning, attitude law, filters, projection and actuators retain their existing settings.
+This cumulative increment starts at **dev `1237648`** and includes the QRBP `MRAC_OMEGA` regressor/dimension correction and the subsequently authorized WNG-005 airflow-table correction. It removes the three repeated aerodynamic blocks, corrects the side-force direction through the existing frame matrices, and reconciles both Theta gain arrays to 12-by-12. Orthonormal reduction preserves the effective adaptation rate, leakage and spherical parameter norm for the shipped equal gains and zero initial estimates. The side-force correction deliberately changes the erroneous function. The packed state count is 148, down from 202; CSV Theta columns fall from 90 to 36. Use the new column headers. The 100 Hz rate, numerical tuning, attitude law, filters, projection and actuators retain their existing settings.
+
+WNG-005 uses a precise shared pi constant and maps the equivalent +pi airflow endpoint to -pi before evaluating each half-open coefficient table. The fitted polynomials are unchanged; their existing lift discontinuity across reversed airflow remains a separate model decision. The shared 70-degree switch and 90-degree frame rotation were checked with the precise constant. [The implementation update](Findings.md#wng-005-authorized-implementation-and-comments-for-giri) records approval, effects, validation and the comments added throughout this increment for Giri's review.
 
 The complete reduced basis, coefficient transformation, matching conditions, augmented integral-state storage, adaptive signs, dimensions and checks are in [the CS-07 finding](Findings.md#cs-07--fs-032--qrbp-reduced-regressor-and-matching).
 
@@ -12,17 +14,17 @@ The complete reduced basis, coefficient transformation, matching conditions, aug
 
 | Group / issue | Current disposition |
 |---|---|
-| QRBP / WNG-005 | New confirmed airfoil-angle coverage defect; coefficients default to zero near reversed airflow. Reported only, with an unapplied proposed diff. |
+| QRBP / WNG-005 | Authorized fix implemented locally: precise pi and consistent endpoint convention cover the complete atan2 domain. Host checks pass; production build and vehicle validation remain. The existing lift-curve jump is retained for a separate decision. |
 | CS-07 / FS-032, regressor | Duplicate blocks removed and side-force direction corrected; independent force basis has nine entries. |
 | CS-07 / FS-024 | Both configured Theta arrays now match the 12-by-12 readers; the effective scalar gains are unchanged. |
 | CS-07 / FS-032, matching | Retained PID integral-state matching and existing multiplier reconciled conditionally; physical aerodynamic residual and full robust/cascade arguments remain open. |
 | CS-07 / WNG-003 and FS-028 | Sampled containment remains open. Unequal-gain projection fails the generic nonzero-ideal inequality; the zero ideal K choice derived here is a compatible special case. |
 | CS-07 / FS-017, YAW-07 and FS-026 | Euler attitude/filter qualifications remain; the separate quaternion alternative is the proposed route to the unrestricted-attitude requirement. |
-| CS-09 / MRAC_OBSERVER | Its related regressor and estimator work remains separate; no source change here. |
+| CS-09 / MRAC_OBSERVER | Its related regressor and estimator work remains separate. It receives the shared WNG-005 aerodynamic correction, with no observer-specific change. |
 
 ### Files to upload for this increment
 
-This file list is separate from the audit work list. The incremental patch/bundle contains exactly these seven repository files:
+This file list is separate from the audit work list. The cumulative patch/bundle contains exactly these nine repository files:
 
 | File | Purpose |
 |---|---|
@@ -30,11 +32,15 @@ This file list is separate from the audit work list. The incremental patch/bundl
 | `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp` | Reduced force-regressor, estimate and derivative dimensions. |
 | `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp` | 148-state integration buffer. |
 | `src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json` | Two 12-by-12 Theta arrays with their unchanged scalar gains. |
+| `src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp` | Precise pi constant and comments identifying its shared uses. |
+| `src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp` | Commented +pi-to-minus-pi convention in the lift, drag and moment evaluators. |
 | `docs/audit-review/2026-12-10/Findings.md` | Derivation, matching, authorization, source diff, tests and separate quaternion proposal. |
 | `docs/audit-review/2026-12-10/README.md` | This review and separate audit/file lists. |
 | `docs/AUDIT-PATCH-NOTES.md` | Append-only status update and QRBP requirement clarification. |
 
-The finding also reports non-pitch Euler issues for joint decision, as requested; none is silently fixed. Validation passed 44,162 host checks and 2,000 randomized matching cases, with separate compiled non-pitch counterexamples. Full results and reproducible checks are recorded in the finding. No production ROS/PX4 build, SIL, HIL or flight validation is claimed. No push or message to Giri was performed. The earlier MRAC-alternative/generator handoff below is retained as context; its 26-file cumulative package is **not** the file list for this increment.
+The other non-pitch issues remain reported for joint decision. Regressor validation passed 44,162 host checks and 2,000 randomized matching cases, with separate compiled non-pitch counterexamples. WNG-005 passed 600,235 checks, covering 200,065 angle samples with no table fallback, the actual wing-state/force pipeline and shared frame rotations. Comment-only source changes retain identical code tokens, and new JSON descriptions leave every numeric value unchanged. Full results and reproducible checks are recorded in the finding. No production ROS/PX4 build, SIL, HIL or flight validation is claimed. No push or message to Giri was performed.
+
+Use the updated cumulative handoff in place of the earlier CS-07 package. Its bundle can fast-forward either the recorded base or the earlier local regressor commit `d3e9451`; its patch applies to the recorded base. The earlier MRAC-alternative/generator handoff below is retained as context; its 26-file cumulative package is **not** the file list for this increment.
 
 ## Preceding MRAC-alternative and generator handoff
 

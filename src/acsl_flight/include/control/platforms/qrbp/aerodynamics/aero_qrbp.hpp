@@ -126,6 +126,10 @@ inline AeroStates computeAeroStatesNACA0012Quad(const double u, const double v, 
 // Inline function to compute the coefficient of lift for the NACA-0012 airfoil using polynomial approximations
 inline double compute_cl(double angle)
 {
+    // atan2 supplies radians in [-pi, pi]; the fitted intervals use [-pi, pi).
+    // Identify the equivalent endpoint without clipping or smoothing the lift fit.
+    if (angle == PI) angle = -PI;
+
     using Eigen::Matrix;
 
     static const struct {
@@ -161,6 +165,10 @@ inline double compute_cl(double angle)
 // Inline function to compute the coefficient of drag for the NACA-0012 airfoil using polynomial approximations
 inline double compute_cd(double angle)
 {
+    // Map the equivalent +pi endpoint into the half-open fitted interval [-pi, pi).
+    // This keeps reversed airflow inside the fit and its minimum-drag rule.
+    if (angle == PI) angle = -PI;
+
     using Eigen::Matrix;
 
     static const struct {
@@ -188,6 +196,10 @@ inline double compute_cd(double angle)
 // approximations
 inline double compute_cm(double angle)
 {
+    // Use the same [-pi, pi) airflow convention as the lift and drag coefficients.
+    // The endpoint mapping leaves the empirical moment polynomials unchanged.
+    if (angle == PI) angle = -PI;
+
     using Eigen::Matrix;
 
     static const struct {

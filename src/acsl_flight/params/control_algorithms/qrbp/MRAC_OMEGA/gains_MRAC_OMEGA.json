@@ -68,6 +68,7 @@
         ]
       },
       "Gamma_Theta_translational": {
+        "_comment": "12x12 row gain: 3 baseline-force entries followed by 9 sqrt(3)-normalized drag/side-force/lift entries. With equal scalar gains and zero initialization, this normalization preserves aggregate adaptation and the parameter norm of three identical aerodynamic blocks.",
         "scaling_coef": 0.01,
         "matrix": [
           [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -154,6 +155,7 @@
           ]
         },
         "Gamma_Theta_rotational": {
+        "_comment": "12x12 row gain matching the 3 baseline-torque entries and 9 gyro/aerodynamic functions. Every matrix entry is consumed by the rotational parameter reader.",
         "scaling_coef": 0.01,
         "matrix": [
           [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],

@@ -88,6 +88,7 @@ void mrac_omega::read_params(const std::string& jsonFile) {
 	cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
 	cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
 	cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
+	// Twelve rows match the baseline-force triplet and normalized aerodynamic basis.
 	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 12, 12>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
 	cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
 
@@ -99,6 +100,7 @@ void mrac_omega::read_params(const std::string& jsonFile) {
 	cip.Kd_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);	
 	cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
 	cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
+	// Three baseline-torque entries plus nine gyro/aerodynamic functions.
 	cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 12, 12>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
 	cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
 
@@ -311,6 +313,7 @@ void mrac_omega::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_arr
 void mrac_omega::compute_outer_loop_regressor()
 {
     // R_J_I maps body to inertial; R_W_J maps wind force coordinates to body.
+    // Stack columns in drag/side-force/lift order; the learned gains supply force scaling.
     const Matrix3d force_basis = cim.aero.states.v_norm_sq * cim.R_J_I * cim.R_W_J;
 
     // The orthonormal reduction retains the effective update and parameter norm

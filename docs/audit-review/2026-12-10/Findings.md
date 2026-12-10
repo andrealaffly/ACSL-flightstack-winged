@@ -2,7 +2,7 @@
 
 Base: `dev` at `d229b06c29bf49a2527c715cb2616d2b29cc4df2`. Repository: `andrealaffly/ACSL-flightstack-winged`. This round proposes three alternatives: single-layer direct quaternion MRAC, both-loop two-layer MRAC, and a Theorem 10.2 outer-loop version; it does not reopen Giri's historical status rows.
 
-**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction, reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. The earlier sections retain their historical bases.
+**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction and the subsequently authorized [WNG-005 airflow-table fix](#wng-005-authorized-implementation-and-comments-for-giri), reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. Comments throughout the current increment explain the implementation for Giri. The earlier sections retain their historical bases.
 
 ## YAW-06 / CS-02, CS-03, CS-08, CS-10: direct hybrid MRAC replacement
 
@@ -1274,7 +1274,7 @@ void mrac_omega::compute_outer_loop_regressor()
 }
 ```
 
-The accompanying changes are exactly the four implementation/configuration files listed in the current README. Runtime uses one fixed 3-by-3 product and fixed-size scaling/stacking, and removes repeated trigonometric expansion and 54 integrated coefficients. No allocation, inversion, loop validator, flight abort, new dependency or integration-rate change is added. Target execution time has not been measured.
+The regressor correction changes the four MRAC_OMEGA implementation/configuration files listed in the current README; the later WNG-005 follow-up adds the two shared aerodynamic/platform headers. Runtime uses one fixed 3-by-3 product and fixed-size scaling/stacking, and removes repeated trigonometric expansion and 54 integrated coefficients. No allocation, inversion, loop validator, flight abort, new dependency or integration-rate change is added. Target execution time has not been measured.
 
 **Validation:** A C++17 harness compiled the actual member definitions, parameter reader, regressor methods, translational force method, packing methods, projection/adaptive helpers and CSV logger bodies with `-Wall -Wextra -Werror -pedantic` and undefined-behavior sanitization. All **44,162 checks** passed, including 4,000 randomized basis/reduction cases, 654 active projection cases, zero force, pitch ±90° for the basis only, large heading values, the side-force counterexample, every state-buffer slot, the positive Theta gradient and 259 matching CSV fields. The largest absolute comparison residual was $4.323\times10^{-14}$. Runtime Eigen allocation was disabled. A standard-array alias replaces Boost array storage in the host harness; ROS, publication and the Boost stepping driver are not compiled. The held-step algebra is tested explicitly, not claimed as a full production build. Separately, 2,000 randomized scalar-mass/aerodynamic substitutions passed with maximum residual $5.83\times10^{-14}$; the augmented-storage identity residual was $4.45\times10^{-16}$. Exact symbolic checks confirmed rank nine for the force functions, the five-function full-inertia gyro identity, and rank six for the proposed aerodynamic moment functions. JSON comparison confirmed every value outside the two reshaped arrays is unchanged. The separate non-pitch harness reproduced both projection counterexamples, the sampled overshoot and WNG-005 using production functions. No ROS/PX4 build, SIL, HIL or flight test was run; ROS/colcon are unavailable here.
 
@@ -1287,7 +1287,7 @@ The accompanying changes are exactly the four implementation/configuration files
 
 ### 8. Other Euler issues reported for joint decision
 
-Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following entries are **reported only**. They introduce no additional controller changes. Existing identifiers are retained; the only new issue is WNG-005 below.
+Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following table records that initial report. WNG-005 was later authorized and implemented as documented in [the update below](#wng-005-authorized-implementation-and-comments-for-giri); the other entries remain reported only. Existing identifiers are retained; the only new issue is WNG-005 below.
 
 | Issue | Evidence and classification | Decision still needed |
 |---|---|---|
@@ -1318,6 +1318,8 @@ The projected derivative is 1.500625, hence the completed sample is $0.24+0.01(1
 The five-function gyro basis of the separate quaternion proposal is exact for full symmetric inertia. The retained Euler three-product basis is not: at $\omega=(p,0,0)$ its gyro entries vanish, whereas the unrepresented uncertain gyro term can be $(0,\Delta J_{xz}p^2,-\Delta J_{xy}p^2)$. This extends the existing FS-032 residual qualification without reopening Giri's decision to treat small off-diagonal effects as a disturbance; the bound still needs substantiation for the intended rates.
 
 ## WNG-005 — QRBP airfoil tables exclude valid airflow angles
+
+**Status update:** The following diagnosis/proposal records the initial report at `d3e9451`. Dr. L'Afflitto subsequently approved the fix; [the implementation and comment review](#wng-005-authorized-implementation-and-comments-for-giri) supersede its unapplied disposition.
 
 **Severity:** Medium. The affected airflow band is narrow, but the resulting zero aerodynamic coefficients contradict both the table coverage and the minimum-drag handling. No flight instability has been demonstrated.
 
@@ -1370,7 +1372,7 @@ return 0.0; // Default return if no range matches
 
 ### CS-07 implemented source diff relative to 1237648
 
-This zero-context display records the applied regressor/dimension change, with trailing whitespace omitted. Use the packaged patch/bundle for application. The WNG-005 diff above is a separate unapplied proposal.
+This historical zero-context display records the regressor/dimension change committed at `d3e9451`, with trailing whitespace omitted. The later WNG-005 implementation and comment additions are documented below. Use the updated packaged patch/bundle for the complete current increment.
 
 ```diff
 diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
@@ -1724,7 +1726,7 @@ subprocess.run([str(out/'qrbp_test'),str(root/'src/acsl_flight/params/control_al
 
 ### Reproduce the non-pitch counterexamples
 
-Save this block as `check_other_issues.py` outside the repository and run `python check_other_issues.py /absolute/path/to/checkout`. The checkout needs its existing Eigen/JSON dependency files. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script extracts production functions and creates only temporary host fixtures beside itself; it does not edit the repository.
+This is the historical pre-fix reproduction: use a separate checkout at `d3e9451`. Its WNG-005 assertion deliberately expects the defect, so it is not a passing regression test for the corrected tree. Save this block as `check_other_issues.py` outside the repository and run `python check_other_issues.py /absolute/path/to/checkout`. The checkout needs its existing Eigen/JSON dependency files. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script extracts production functions and creates only temporary host fixtures beside itself; it does not edit the repository.
 
 ```python
 from pathlib import Path
@@ -1775,4 +1777,195 @@ int main(){
 deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
 subprocess.run(['g++','-std=c++17','-O1','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'other_issues.cpp'),'-o',str(out/'other_issues')],check=True)
 subprocess.run([str(out/'other_issues')],check=True)
+```
+
+
+## WNG-005 authorized implementation and comments for Giri
+
+**Authorization and status:** Implemented locally on dev, December 10, 2026 (America/New_York). After the precise-pi/endpoint proposal, Dr. L'Afflitto replied: “Ok. But make sure that this and all other edits are duly commented for Giri's review”. Individual message times are not supplied. This supersedes the initial unapplied WNG-005 disposition above. Other reported issues still require joint decisions, and the original audit register rows/statuses remain intact.
+
+**Implementation:** `qrbp.hpp` now uses `PI = 3.14159265358979323846`, which rounds to the double-precision pi value. In `aero_qrbp.hpp`, all three coefficient evaluators identify the exact +pi endpoint with -pi before selecting a fitted interval. `atan2` returns angles in the closed interval $[-\pi,\pi]$; the existing tables partition $[-\pi,\pi)$. The mapping reconciles these conventions without clipping nearby angles. Every empirical coefficient and interval breakpoint in degrees is preserved.
+
+This change addresses an airflow-domain defect and introduces no vehicle-attitude restriction. All four QRBP controllers receive the shared coefficient correction. Their distinct use of aerodynamic inversion remains as described in the diagnosis. No observer-specific regressor, attitude law, numerical gain or integration rate is changed in this follow-up.
+
+**Comments for review:** All six production/configuration files in the cumulative increment were checked. Comments at the pi constant identify its shared geometry/conversion uses. Each aerodynamic evaluator explains its radians/endpoints convention. The MRAC source and declarations explain wind/body/inertial mappings, drag/side-force/lift order, the sqrt(3) normalization and its equal-gain/zero-initialization conditions, twelve-row estimates/gains, and the 148-state buffer. JSON `_comment` fields describe both Theta arrays without changing their values. Audit IDs and implementation history remain in these documents rather than source comments. These conventions also apply to subsequent changes.
+
+**Shared-constant effects:** The 70-degree mode-switch angle increases by $3.60319515861907\times10^{-5}$ rad relative to the truncated constant. The 90-degree angle increases by $4.63267948964674\times10^{-5}$ rad. The exact signed-permutation frame matrices are unchanged; the pitch quaternion now agrees with them to floating-point precision. Degree/radian conversions and airfoil polynomial arguments consistently use the precise constant. This small numerical change is part of the approved shared-constant correction, not gain retuning.
+
+**Model qualification:** The existing lift fit has one-sided values approximately -0.076 and +0.076 at opposite ends of the airflow interval. Canonicalizing the endpoint makes its two representations agree, but does not remove that 0.152 one-sided jump. Smoothing or refitting the empirical model remains a separate decision. Drag is still bounded below by the existing 0.004705434 rule; the near-reversed-flow moment coefficient is -0.3.
+
+**Verification:** The new C++17 harness passed **600,235 checks** over **200,065 angle samples**, with **zero coefficient-table fallbacks**. It covers a uniform full-domain sweep, every table breakpoint and its adjacent representable values, both previously excluded bands, exact endpoints and signed-zero `atan2` cases. Eight actual wing-state/coefficient/force cases exercise reversed flow with both signs of small forward velocity and with pitch rate. The pre-fix functions reproduce zero drag/moment for $\operatorname{atan2}(0.0001,-10)$; the corrected functions return 0.004705434 and -0.3. Shared 70-degree switching, quaternion normalization, 90-degree quaternion/DCM agreement and inverse rotations also pass. The harness uses the actual aerodynamic header with a minimal dependency header containing the exact production constants/geometry, and the production wind-to-body DCM helper. It compiles with `-Wall -Wextra -Werror -pedantic`, undefined-behavior sanitization and runtime Eigen allocation disabled.
+
+The three MRAC C++ files have identical non-comment tokens to `d3e9451`; the JSON data are identical after excluding the new descriptions. A token comparison of the two aerodynamic/platform files permits only the pi replacement and three endpoint mappings, confirming that fitted coefficients are unchanged. The previously compiled regressor harness was rerun with the annotated gain file and again passed all **44,162 checks**, including 654 active projection cases and 259 CSV fields. No production ROS/PX4 build, SIL, HIL or flight test was run; ROS/colcon remain unavailable in this environment.
+
+**Runtime cost and review:** The endpoint convention adds one equality comparison per coefficient call, plus a sign assignment only at +pi; no allocation, inversion, normalization loop or new runtime validator is introduced. Giri should review the shared conversion effects and retained lift discontinuity, run `colcon build --packages-select acsl_flight`, then compare the QRBP aerodynamic logs in relevant SIL transition/reversed-flow cases. Source comments explain the implementation; this finding supplies the rationale, authorization and verification limits.
+
+### Implemented follow-up diff relative to d3e9451
+
+The zero-context display includes WNG-005 and the comment additions to the earlier regressor patch, with trailing whitespace omitted. Use the updated bundle/patch for application.
+
+```diff
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp b/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp
+index 716382f..5bef624 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp
+@@ -128,0 +129,4 @@ inline double compute_cl(double angle)
++    // atan2 supplies radians in [-pi, pi]; the fitted intervals use [-pi, pi).
++    // Identify the equivalent endpoint without clipping or smoothing the lift fit.
++    if (angle == PI) angle = -PI;
++
+@@ -163,0 +168,4 @@ inline double compute_cd(double angle)
++    // Map the equivalent +pi endpoint into the half-open fitted interval [-pi, pi).
++    // This keeps reversed airflow inside the fit and its minimum-drag rule.
++    if (angle == PI) angle = -PI;
++
+@@ -190,0 +199,4 @@ inline double compute_cm(double angle)
++    // Use the same [-pi, pi) airflow convention as the lift and drag coefficients.
++    // The endpoint mapping leaves the empirical moment polynomials unchanged.
++    if (angle == PI) angle = -PI;
++
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+index c6830ed..9b2fd52 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+@@ -66 +66,2 @@ using namespace _adaptive_laws_;
+-// Define the number of states in the boost array for integration
++// Packed states: 10 filters + 39 translational reference/integral/K states + 36 force coefficients
++//              + 27 rotational reference/integral/K states + 36 moment coefficients.
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+index 4d3c6f6..7b8fdff 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+@@ -81,0 +82 @@ struct controller_internal_paramters
++    // Row gain for three baseline-force entries and nine normalized aerodynamic entries.
+@@ -186 +187,2 @@ struct controller_integrated_state_members
+-    // Translational Adaptive gains for Theta
++    // Direct force gains: rows 0-2 multiply the baseline force; rows 3-11 multiply
++    // the sqrt(3)-scaled drag, side-force and lift columns. Columns are inertial outputs.
+@@ -253 +255 @@ struct controller_internal_members
+-    // Translational Adaptive gains for Theta for integration
++    // Derivative in the same normalized row coordinates as Theta_hat_tran.
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp b/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp
+index ce4d0ae..0ce6ee7 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp
+@@ -119 +119,2 @@ namespace _qrbp_{
+-    inline constexpr double PI = 3.1415;
++    // Use the double-precision pi value for atan2 endpoints and degree-based geometry.
++    inline constexpr double PI = 3.14159265358979323846;
+@@ -120,0 +122 @@ namespace _qrbp_{
++    // Airfoil fits, the mode-switch angle and frame rotations share these conversions.
+diff --git a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+index a450901..b137625 100644
+--- a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
++++ b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+@@ -70,0 +71 @@
++        "_comment": "12x12 row gain: 3 baseline-force entries followed by 9 sqrt(3)-normalized drag/side-force/lift entries. With equal scalar gains and zero initialization, this normalization preserves aggregate adaptation and the parameter norm of three identical aerodynamic blocks.",
+@@ -156,0 +158 @@
++        "_comment": "12x12 row gain matching the 3 baseline-torque entries and 9 gyro/aerodynamic functions. Every matrix entry is consumed by the rotational parameter reader.",
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+index f1f8644..7f704ef 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+@@ -90,0 +91 @@ void mrac_omega::read_params(const std::string& jsonFile) {
++	// Twelve rows match the baseline-force triplet and normalized aerodynamic basis.
+@@ -101,0 +103 @@ void mrac_omega::read_params(const std::string& jsonFile) {
++	// Three baseline-torque entries plus nine gyro/aerodynamic functions.
+@@ -313,0 +316 @@ void mrac_omega::compute_outer_loop_regressor()
++    // Stack columns in drag/side-force/lift order; the learned gains supply force scaling.
+```
+
+### Reproduce the WNG-005 regression checks
+
+Save the following as `check_wng005.py` outside the repository and run `python check_wng005.py /absolute/path/to/patched/checkout`. The existing Eigen dependency must be present. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script uses `git show d3e9451` only for the historical comparison and creates temporary host fixtures beside itself. The updated bundle includes that commit. It does not modify the repository.
+
+```python
+from pathlib import Path
+import re,subprocess,sys
+root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent/'wng005_validation';out.mkdir(exist_ok=True)
+inc=root/'src/acsl_flight/include';vehicle=inc/'control/platforms/qrbp/qrbp.hpp';aero=inc/'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp'
+v=vehicle.read_text();a=aero.read_text()
+def constants(s):
+ start=s.index('inline constexpr double G =');end=s.index('// Roll Rate Filter',start)
+ return s[start:end]
+old_v=subprocess.check_output(['git','show','d3e9451:'+str(vehicle.relative_to(root))],cwd=root,text=True)
+old_a=subprocess.check_output(['git','show','d3e9451:'+str(aero.relative_to(root))],cwd=root,text=True)
+(out/'qrbp.hpp').write_text('#pragma once\n#include <Eigen/Dense>\n#include <Eigen/Geometry>\n#include <cmath>\nnamespace _qrbp_ {\n'+constants(v)+'\n}\n')
+old_body=old_a[old_a.index('namespace _qrbp_'):old_a.index('#endif')].replace('_qrbp_','legacy')
+probe_body=a[a.index('namespace _qrbp_'):a.index('#endif')].replace('_qrbp_','coverage')
+assert probe_body.count('return 0.0; // Default return if no range matches')==3
+probe_body=probe_body.replace('return 0.0; // Default return if no range matches','++fallbacks; return 0.0; // Count a table-domain miss in this host copy.')
+helper=(inc/'utils/flightstack_helpers/helper_functions.hpp').read_text()
+def fn(s,token):
+ i=s.index(token);start=s.index('{',i);end=start+1;depth=1
+ while depth:depth+=(s[end]=='{')-(s[end]=='}');end+=1
+ return s[i:end]
+dcm=fn(helper,'template <typename Scalar>\n    inline Eigen::Matrix<Scalar, 3, 3> aeroDCMQuadNED')
+# Exercise all coefficient-table breakpoints and immediate representable neighbors.
+degrees=sorted({float(m.group(1).replace(' ','')) for m in re.finditer(r'(-?\s*\d+(?:\.\d+)?)\s*\*\s*DEG2RAD',a)})
+code=r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#include <Eigen/Dense>
+#include <Eigen/Geometry>
+#include <iostream>
+#include <iomanip>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include "aero_qrbp.hpp"
+'''+dcm+'\nnamespace legacy {\n'+constants(old_v)+'\n}\n'+old_body+'\nnamespace coverage {int fallbacks=0;\n'+constants(v)+'\n}\n'+probe_body+r'''
+int checks=0,angles=0;
+void check(bool ok,const char* label){++checks;if(!ok)throw std::runtime_error(label);}
+void angle(double a){
+ using namespace _qrbp_;
+ if(a < -PI || a > PI)return;
+ const double cl=compute_cl(a),cd=compute_cd(a),cm=compute_cm(a);
+ check(std::isfinite(cl)&&std::isfinite(cd)&&std::isfinite(cm),"finite coefficients");
+ check(cd>=.004705434,"minimum drag over the complete domain");
+ check(cl==coverage::compute_cl(a)&&cd==coverage::compute_cd(a)&&cm==coverage::compute_cm(a),"instrumented values agree");
+ ++angles;
+}
+int main(){
+ using namespace _qrbp_;using Eigen::Matrix3d;using Eigen::Vector3d;
+ std::cout<<std::setprecision(15);
+ Eigen::internal::set_is_malloc_allowed(false);
+ check(PI==std::acos(-1.),"full precision endpoint");
+ check(180*DEG2RAD==PI,"degree interval endpoint");
+ for(int n=0;n<=200000;++n)angle(-PI+2*PI*(double(n)/200000.));
+ for(double deg:BOUNDARIES){const double a=deg*DEG2RAD;angle(a);angle(std::nextafter(a,-std::numeric_limits<double>::infinity()));angle(std::nextafter(a,std::numeric_limits<double>::infinity()));}
+ for(double x:{-PI,PI,legacy::PI,legacy::PI+1e-6,-legacy::PI,-legacy::PI-1e-6}){angle(x);angle(std::nextafter(x,0.));}
+ check(coverage::fallbacks==0,"no coefficient table fallback in the atan2 domain");
+ check(compute_cl(PI)==compute_cl(-PI)&&compute_cd(PI)==compute_cd(-PI)&&compute_cm(PI)==compute_cm(-PI),"equivalent endpoints");
+ check(std::abs((compute_cl(std::nextafter(PI,0.))-compute_cl(std::nextafter(-PI,0.)))-.152)<1e-10,"existing fitted lift jump retained");
+ for(double u:{0.,-0.,.0001,-.0001})for(double wy:{0.,.02}){
+  auto states=computeAeroStatesNACA0012Quad(u,0.,10.,0.,wy,0.);
+  auto c=compute_aero_coefficients(states);
+  check(c.Cd_up>=.004705434&&c.Cd_lw>=.004705434,"wing pipeline drag coverage");
+  check(c.Cm_up==-.3&&c.Cm_lw==-.3,"wing pipeline moment coverage");
+  auto forces=compute_aero_forces_moments(states,c,Matrix3d::Identity(),aeroDCMQuadNED(states.alpha,states.beta));
+  check(forces.F_aero.x()>0&&forces.outer_loop_dynamic_inv.allFinite()&&forces.M_aero.allFinite(),"nonzero drag reaches aerodynamic inversion");
+ }
+ const double failed=std::atan2(.0001,-10.);
+ check(legacy::compute_cd(failed)==0&&legacy::compute_cm(failed)==0,"base defect reproduced");
+ check(compute_cd(failed)>=.004705434&&compute_cm(failed)==-.3,"base defect corrected");
+ for(double u:{0.,-0.}){
+  const double endpoint=std::atan2(u,-10.);check(compute_cd(endpoint)>=.004705434&&compute_cm(endpoint)==-.3,"signed zero atan2 endpoint");
+ }
+ check(std::abs(AoS-70*std::acos(-1.)/180)<1e-15,"70 degree mode angle");
+ check(std::abs(PIHALF-std::acos(-1.)/2)<1e-15,"half pi");
+ check(std::abs(PITCH_90.norm()-1)<1e-15,"unit pitch quaternion");
+ check((PITCH_90.toRotationMatrix()-R_Jq_Jb).norm()<1e-15,"90 degree quaternion and frame matrix");
+ check((PITCH_90_INV.toRotationMatrix()-R_Jb_Jq).norm()<1e-15,"inverse quaternion and frame matrix");
+ check((R_Jq_Jb*R_Jb_Jq-Matrix3d::Identity()).norm()<1e-15,"frame inverse identity");
+ check((PITCH_90*PITCH_90_INV).vec().norm()<1e-15,"quaternion inverse identity");
+ std::cout<<"PASS "<<checks<<" checks, "<<angles<<" angle samples, "<<coverage::fallbacks<<" table fallbacks.\n";
+ std::cout<<"Near reversed flow: Cd "<<legacy::compute_cd(failed)<<" -> "<<compute_cd(failed)<<", Cm "<<legacy::compute_cm(failed)<<" -> "<<compute_cm(failed)<<"\n";
+ std::cout<<"Mode angle change [rad] "<<AoS-legacy::AoS<<"; 90-degree angle change [rad] "<<PIHALF-legacy::PIHALF<<"\n";
+}
+'''
+code=code.replace('BOUNDARIES','{'+','.join(str(d) for d in degrees)+'}')
+(out/'check.cpp').write_text(code)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
+subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-I'+str(out),'-I'+str(aero.parent),str(out/'check.cpp'),'-o',str(out/'check')],check=True)
+subprocess.run([str(out/'check')],check=True)
 ```

@@ -63,7 +63,8 @@ using namespace _control_algorithm_base_;
 using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
-// Define the number of states in the boost array for integration
+// Packed states: 10 filters + 39 translational reference/integral/K states + 36 force coefficients
+//              + 27 rotational reference/integral/K states + 36 moment coefficients.
 #define NSI 148
 
 namespace _qrbp_{

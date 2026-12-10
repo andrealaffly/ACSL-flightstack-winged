@@ -116,8 +116,10 @@ namespace _qrbp_{
     // Constants -------------------------------------------------------------------------------------------------------
     inline constexpr double G = 9.81;
     inline constexpr double RHO_HAT = 1.225;
-    inline constexpr double PI = 3.1415;
+    // Use the double-precision pi value for atan2 endpoints and degree-based geometry.
+    inline constexpr double PI = 3.14159265358979323846;
     inline constexpr double PIHALF = (PI/2);
+    // Airfoil fits, the mode-switch angle and frame rotations share these conversions.
     inline constexpr double DEG2RAD = (PI/180);
     inline constexpr double RAD2DEG = (180/PI);
     inline constexpr double SQRT2_OVER_2 = 0.7071067;
