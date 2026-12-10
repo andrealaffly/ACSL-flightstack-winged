@@ -2,6 +2,8 @@
 
 Base: `dev` at `d229b06c29bf49a2527c715cb2616d2b29cc4df2`. Repository: `andrealaffly/ACSL-flightstack-winged`. This round proposes three alternatives: single-layer direct quaternion MRAC, both-loop two-layer MRAC, and a Theorem 10.2 outer-loop version; it does not reopen Giri's historical status rows.
 
+**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction, reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. The earlier sections retain their historical bases.
+
 ## YAW-06 / CS-02, CS-03, CS-08, CS-10: direct hybrid MRAC replacement
 
 **Severity:** High for recovery from a large initial attitude error.
@@ -982,4 +984,795 @@ int main(){
  Eigen::internal::set_is_malloc_allowed(true);
  std::cout<<"PASS "<<checks<<" generator checks; maximum derivative residuals "<<max_kinematics<<" / "<<max_acceleration<<"; no runtime Eigen allocation\n";
 }
+```
+
+## CS-07 / FS-032 — QRBP reduced regressor and matching
+
+**Severity:** High for a claimed matching theorem; the duplicate storage and gain-file shape errors alone do not demonstrate a flight instability.
+
+**Base:** `dev` commit `1237648180cc24bea6815498a11790b27315673c`, verified against the remote `dev` head on December 10, 2026. This is an incremental review after the FS-017/YAW-06 handoff.
+
+**Authorization and scope:** On December 10, 2026 (America/New_York), Dr. L'Afflitto requested the reduced regressor, matching equations and reconciliation of adaptive laws and gain dimensions. He specified that QRBP must have no attitude restrictions, takes off vertically, cruises horizontally, has small vertical surfaces and can have large heading angles. He then allowed a separate quaternion alternative based on the FS-017/YAW-06 inner loops and clarified: **“In the Euler formulation just fix the regressor vector problem.”** The implemented change is limited to QRBP `MRAC_OMEGA`'s force regressor and the dimensions needed to use it, plus the requested rotational gain-file shape reconciliation. Its attitude law, filters, adaptation signs, leakage, projection operator, reference models and actuator handling are retained. The quaternion alternative below is a proposal, not an additional source change.
+
+**Location:** `MRAC_OMEGA.cpp::compute_outer_loop_regressor`, its parameter reader and member declarations, `MRAC_OMEGA.hpp::NSI`, and `qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json`. The shared aerodynamic model is `aero_qrbp.hpp`; the wind-to-body matrix is `helper_functions.hpp::aeroDCMQuadNED`.
+
+**Code at the base:**
+
+```cpp
+Matrix<double, 27, 1> outer_loop_regressor;
+Matrix<double, 30, 1> augmented_outer_loop_regressor;
+Matrix<double, 30, 3> Theta_hat_tran;
+// The same nine expressions are repeated three times in compute_outer_loop_regressor().
+```
+
+The rotational loader already requested a 12-by-12 matrix, while its JSON supplied a 30-by-30 identity. The helper read only the leading requested block.
+
+### 1. Correct wind-force basis without an attitude approximation
+
+Let $R=R_{I\leftarrow J}$, let $D=R_{J\leftarrow W}$ be the existing `aeroDCMQuadNED(alpha,beta)`, and define $C=RD$. These subscripts state the mapping explicitly; the source names are `R_J_I`, `R_W_J` and their product. Write $s_\alpha=\sin\alpha$, $c_\alpha=\cos\alpha$, and similarly for $\beta$.
+
+$$
+D(\alpha,\beta)=
+\begin{bmatrix}
+-c_\beta s_\alpha&s_\alpha s_\beta&-c_\alpha\\
+s_\beta&c_\beta&0\\
+c_\alpha c_\beta&-c_\alpha s_\beta&-s_\alpha
+\end{bmatrix},\qquad
+C=[c_D\ c_Y\ c_L].
+$$
+
+The labels drag, side force and lift follow this repository's force signs. They must not be replaced with another wind-frame convention without changing the plant equations too. For $V^2=\|v_J\|^2$, the independent scalar-function basis is
+
+$$
+g=V^2\begin{bmatrix}c_D\\c_Y\\c_L\end{bmatrix}\in\mathbb R^9.
+$$
+
+This stacks columns, not rows. Nine functions are linearly independent over unrestricted rotations in the generic constant-matrix function class; the nonlinear orthogonality identities of a DCM do not give a constant linear relation permitting deletion of another row. A more restrictive physical coefficient model can use fewer adaptive coefficients, but that would change the model class and its adaptive law.
+
+The original drag and lift triplets agree with this matrix expression. The original side-force triplet has the exact error
+
+$$
+g_{Y,\rm old}-g_Y
+=V^2\sin\alpha(\cos\beta-\sin\beta)R e_1.
+$$
+
+**When it fails:** At $R=I$, $\alpha=0.3$, $\beta=0$ and $V^2=1$, the first old side-force entry is $\sin(0.3)=0.2955202067$; the correct entry is zero. All three copies have the same error. This changes the available adaptive side-force functions; it is distinct from nominal wing force inversion, whose side-force coefficient is zero.
+
+The implementation now forms $V^2RD$ using fixed-size Eigen products and takes its three columns. No attitude small-angle approximation, heading limit, pitch clip or lateral-force deletion is introduced. The retained Euler attitude controller still has coordinate limitations; finite evaluation of this matrix product at a singular Euler chart is not a proof that the complete Euler controller can fly through that chart.
+
+### 2. Exact reduction and why the normalization matters
+
+Let $\mu_0$ be the baseline force and first consider the common corrected basis $g$ in both representations. The repeated regressor and coefficients are
+
+$$
+\Phi_o=\begin{bmatrix}\mu_0\\g\\g\\g\end{bmatrix},\qquad
+\widehat\Theta_o=\begin{bmatrix}\widehat\Theta_b\\\widehat T_1\\\widehat T_2\\\widehat T_3\end{bmatrix}.
+$$
+
+Only $\widehat T_1+\widehat T_2+\widehat T_3$ affects the force. Deleting two blocks and leaving the remaining function and gain unchanged would reduce the aggregate gradient by a factor of three. An unnormalized coefficient sum would also change the leakage and spherical projection coordinates.
+
+Use the orthonormal injection
+
+$$
+U=\begin{bmatrix}
+I_3&0\\0&I_9/\sqrt3\\0&I_9/\sqrt3\\0&I_9/\sqrt3
+\end{bmatrix},\qquad U^\top U=I_{12},
+$$
+
+and define
+
+$$
+\boxed{\Phi=\begin{bmatrix}\mu_0\\\sqrt3\,g\end{bmatrix}\in\mathbb R^{12},\qquad
+\widehat\Theta=U^\top\widehat\Theta_o
+=\begin{bmatrix}\widehat\Theta_b\\(\widehat T_1+\widehat T_2+\widehat T_3)/\sqrt3\end{bmatrix}.}
+$$
+
+Then $\Phi_o=U\Phi$ and $\widehat\Theta_o^\top\Phi_o=\widehat\Theta^\top\Phi$. With the shipped scalar gain $\Gamma_o=0.01I_{30}$ and zero initial estimates, the old estimates and derivatives stay in the range of $U$. Hence
+
+$$
+\widehat\Theta_o=U\widehat\Theta,\qquad
+\Gamma=U^\top\Gamma_oU=0.01I_{12},\qquad
+\|\widehat\Theta_o\|_F=\|\widehat\Theta\|_F.
+$$
+
+The gradient, leakage, dead-zone multiplier and whole-matrix Euclidean projection commute with this injection. For projection this follows because both the squared norm and outward inner product are preserved. The same held-derivative 0.01 s update also commutes with $U$. The extra 54 adaptive states can therefore be removed without retuning the duplicate channels.
+
+This equivalence compares the **same aerodynamic functions** before and after reduction. The side-force correction in Section 1 deliberately changes the old erroneous function, so the complete patch is not asserted to preserve every old flight trajectory. No equivalence is claimed for arbitrary historical nonzero parameter initializations or arbitrary old 30-by-30 gain matrices. Old logs are interpreted using the coefficient map above; the controller does not load old log coefficients at startup.
+
+### 3. Dimensions and serialization
+
+| Quantity | Base implementation | Corrected Euler implementation |
+|---|---:|---:|
+| Aerodynamic force regressor | 27-by-1, three copies | 9-by-1, normalized independent columns |
+| Augmented force regressor | 30-by-1 | 12-by-1 |
+| Translational `Theta_hat` and derivative | 30-by-3 | 12-by-3 |
+| Translational `Gamma_Theta` | 30-by-30, $0.01I$ | 12-by-12, $0.01I$ |
+| Rotational aerodynamic/gyro regressor | 9-by-1 | 9-by-1 |
+| Augmented rotational regressor / `Theta_hat` | 12-by-1 / 12-by-3 | 12-by-1 / 12-by-3 |
+| Rotational `Gamma_Theta` in source | 12-by-12 | 12-by-12 |
+| Rotational `Gamma_Theta` in JSON | 30-by-30, leading block consumed | 12-by-12, same consumed values |
+| Packed integrated state count | 202 | 148 |
+| Logged translational Theta coefficients | 90 | 36 |
+
+`K_hat_x_tran` remains 6-by-3, `K_hat_r_tran` remains 3-by-3, with 6-by-6 and 3-by-3 adaptation gains. Both rotational K matrices and their gains remain 3-by-3. All scalar adaptation gains, leakage values, projection settings and other numeric configuration values are preserved.
+
+Packing is derived from the actual matrix sizes. The reduced translational Theta occupies zero-based indices 49–84; the rotational states begin at 85; the rotational Theta occupies 112–147. The logger already generates labels and values from matrix dimensions and needs no source edit. Consumers must use the new header labels rather than old column offsets. The logged coefficient values use the normalized coordinates in Section 2.
+
+### 4. Matching equations for the retained outer PID law
+
+This derivation preserves the actual integral feedback. It does not silently substitute a six-state reference-model proof for a nine-state baseline.
+
+Let $m_0$ be the nominal mass, $m>0$ the constant true mass, $\rho=m/m_0$, $e_p=p-p_m$, $e_v=v-v_m$, $z=\int e_p$, and $a_m=\dot v_m$. Let $F_0$ be the nominal inertial aerodynamic inversion and $F_a$ the true aerodynamic force. The baseline and virtual-force plant are
+
+$$
+\mu_0=m_0(a_m-K_pe_p-K_de_v-K_iz-ge_3)-F_0,
+\qquad
+\dot v=ge_3+\frac{\mu+F_a+\delta_F}{m},
+$$
+
+where $\delta_F$ includes force-realization and other unmodeled force contributions. The implemented adaptive force is
+
+$$
+\mu=\mu_0+\widehat K_x^\top x+\widehat K_r^\top r
+-\widehat\Theta_b^\top\mu_0-\widehat\Theta_a^\top(\sqrt3 g).
+$$
+
+An exact constant matching condition is
+
+$$
+F_a-\rho F_0=\Theta_a^{*\top}(\sqrt3 g).
+\tag{CS07-F}
+$$
+
+With that condition, a valid ideal choice is
+
+$$
+\boxed{K_x^*=0,\qquad K_r^*=0,\qquad
+\Theta_b^*=(1-\rho)I_3.}
+$$
+
+For the structured example $F_a-\rho F_0=V^2 C a$ with a constant vector $a=(a_D,a_Y,a_L)^\top$, the ideal aerodynamic block is
+
+$$
+\Theta_a^*=\frac1{\sqrt3}\begin{bmatrix}a_DI_3\\a_YI_3\\a_LI_3\end{bmatrix}.
+$$
+
+Substitution gives $\dot e_p=e_v$, $\dot z=e_p$ and
+
+$$
+\dot e_v=-K_pe_p-K_de_v-K_iz+\frac1m\left(
+\widetilde K_x^\top x+\widetilde K_r^\top r-\widetilde\Theta^\top\Phi+\delta_F\right).
+$$
+
+The ideal coefficients are a proof device; no mass or aerodynamic coefficient estimator is added. For the structured example, membership in the existing inner projection ball requires
+
+$$
+3(1-\rho)^2+\|a\|^2\le0.0225.
+$$
+
+The current numeric parameter coordinates, which mix physically different units, determine this norm. It is not a dimensional physical-force norm or a newly chosen uncertainty limit. With zero aerodynamic residual coefficients, the inner ball allows $|1-\rho|\le0.15/\sqrt3=0.08660254$. The stored outer radius 0.25 does not replace inner-set membership in the usual projection inequality.
+
+**Aerodynamic qualification:** The nominal model uses angle-dependent upper/lower wing coefficients and sets nominal side force to zero. For a general physical QRBP, (CS07-F) is an assumption to verify, not a consequence of using a DCM. In particular, mass scaling introduces $(1-\rho)F_0$, which need not have constant coefficients in the $V^2C$ basis. Variable wing coefficients, unmodeled vertical surfaces, wind, and aerodynamic moments can leave residuals. The corrected basis retains the side-force direction, but does not create an identified model of the vertical surfaces. Large heading and sideslip are different quantities; no small-heading or small-sideslip assumption follows from their small size. Model residuals must be established over the intended transition/cruise conditions, without imposing an attitude restriction to conceal this gap.
+
+### 5. Reconciliation with the implemented adaptation and integral state
+
+Set $s^\top=e^\top P_{\rm tran}B_{\rm tran}$, where $e=[e_p^\top\ e_v^\top]^\top$. Let $d\in[0,1]$ be the existing dead-zone output. Before projection the code implements
+
+$$
+\begin{aligned}
+\dot{\widehat K}_x&=-d\Gamma_x\big(x s^\top+\sigma_x\|s\|\widehat K_x\big),\\
+\dot{\widehat K}_r&=-d\Gamma_r\big(r s^\top+\sigma_r\|s\|\widehat K_r\big),\\
+\dot{\widehat\Theta}&=d\Gamma_\Theta\Phi s^\top
+-d\sigma_\Theta\|s\|\Gamma_\Theta\widehat\Theta.
+\end{aligned}
+$$
+
+The positive Theta gradient is correct for its subtractive control term. The source already passes `-Gamma` and `-Phi` to the helper; the leakage is negative. No sign change is required or made.
+
+For these diagonal gains write $D_p=(P_{\rm tran})_{pv}$ and $F_p=(P_{\rm tran})_{vv}$. With $\zeta=[z^\top\ e_p^\top\ e_v^\top]^\top$, define
+
+$$
+A_a=\begin{bmatrix}0&I&0\\0&0&I\\-K_i&-K_p&-K_d\end{bmatrix},\quad
+B_a=\begin{bmatrix}0\\0\\I\end{bmatrix},\quad
+P_a=\begin{bmatrix}
+K_iD_p&K_iF_p&0\\F_pK_i&D_pK_d+F_pK_p&D_p\\0&D_p&F_p
+\end{bmatrix}.
+$$
+
+Then
+
+$$
+\zeta^\top P_aB_a=e^\top P_{\rm tran}B_{\rm tran}=s^\top,
+\quad
+A_a^\top P_a+P_aA_a=-\operatorname{diag}(0,Q_p,Q_v),
+$$
+
+$$
+Q_p=2(D_pK_p-F_pK_i),\qquad Q_v=2(F_pK_d-D_p).
+$$
+
+Using the shipped QRBP gains, including JSON scaling:
+
+| Quantity | Computed value |
+|---|---|
+| $\operatorname{diag}D_p$ | $(0.0375,\ 0.0333333333,\ 0.0333333333)$ |
+| $\operatorname{diag}F_p$ | $(0.14675,\ 0.1416666667,\ 0.1433333333)$ |
+| $\lambda_{\min}(P_a)$ | $0.03939901786$ |
+| $\operatorname{diag}Q_p$ | $(0.8577,\ 0.85,\ 1.46)$ |
+| $\operatorname{diag}Q_v$ | $(2.71325,\ 2.625,\ 3.5453333333)$ |
+
+The baseline storage is positive definite, with semidefinite dissipation in the integral coordinate. For the nominal nonadaptive baseline the invariant zero-dissipation set also has $K_i z=0$, so $z=0$. With exact matching, $d=1$, zero leakage and inactive projection, the parameter storage
+
+$$
+V=\tfrac12\zeta^\top P_a\zeta+
+\frac1{2m}\sum_{X\in\{K_x,K_r,\Theta\}}
+\operatorname{tr}(\widetilde X^\top\Gamma_X^{-1}\widetilde X)
+$$
+
+gives
+
+$$
+\dot V=-\tfrac12e_p^\top Q_pe_p-\tfrac12e_v^\top Q_ve_v+\frac1m s^\top\delta_F.
+$$
+
+Thus the existing multiplier can be reconciled with the retained integral feedback; changing it is not required by the regressor reduction. With a nonunit dead zone, the uncancelled term is $(1-d)s^\top(\widetilde K_x^\top x+\widetilde K_r^\top r-\widetilde\Theta^\top\Phi)/m$. Leakage adds $-d\sum_X\sigma_X\|s\|\langle\widetilde X,\widehat X\rangle_F/m$. These terms and physical residuals require a separate robust argument. They cannot simply be dropped to assert the raw-law identity for the shipped robust controller.
+
+The scalar Theta gain makes its existing Euclidean continuous projection compatible with the Gamma-inverse metric. The unequal `Gamma_x_tran` and `Gamma_r_tran` retain WNG-003's qualification for a general nonzero ideal K matrix. For the specific zero ideal K choices above, their radial corrections are dissipative in the weighted metric; the generic counterexample does not invalidate that special case. Finite-step containment remains FS-028. Neither issue is silently corrected by deleting regressor duplicates.
+
+### 6. Euler rotational loop and the separate quaternion proposal
+
+The Euler inner regressor has three gyro products and six distinct aerodynamic scalar functions. There are no three repeated blocks to delete from it. Its augmented size remains twelve, so FS-024 is resolved by storing exactly twelve rows and columns in the rotational JSON; the effective loaded gain remains $0.01I_{12}$.
+
+The Euler rate-reference matching argument still has to account for the retained attitude/integral torque and finite-angle kinematics. For example, forcing a pure autonomous rate-error equation by cancelling the independent attitude-integral term would require $(I-\Theta_b^\top)J_0K_i=0$, hence $\Theta_b=I$ for invertible $J_0K_i$. That coefficient is outside the existing small projection ball. This refutes that attempted cancellation argument, not every possible augmented proof of the retained controller. No Euler attitude redesign is implemented in this patch.
+
+**Proposed unrestricted-attitude alternative:** Reuse Sections 3–6 and 12 of [derivation.md](derivation.md): the quaternion reference model, direct adaptive tracking law, complete-storage branch switch and common attitude-reference generator. The current shared kernel is already parameterized by regressor length. A concrete candidate retaining the six existing empirical aerodynamic moment functions uses
+
+$$
+\phi_R=\begin{bmatrix}\phi_g\\\phi_a\end{bmatrix}\in\mathbb R^{11},\qquad
+\phi_g=\begin{bmatrix}\omega_1^2-\omega_3^2\\\omega_2^2-\omega_3^2\\\omega_1\omega_2\\\omega_1\omega_3\\\omega_2\omega_3\end{bmatrix},
+$$
+
+$$
+\phi_a=V^2\begin{bmatrix}1\\\cos\alpha\\\sin\beta\\\cos\beta\\\sin\alpha\sin\beta\\\sin\alpha\cos\beta\end{bmatrix}.
+$$
+
+All eleven functions are independent as global scalar functions. The five gyro functions span $-\omega\times J\omega$ for every symmetric constant inertia; the three old mixed products only span the diagonal-inertia case. The six aerodynamic functions preserve the existing empirical moment space, including lateral terms. Their adequacy for the actual vertical surfaces is still a physical modeling question. Here $\alpha,\beta$ describe airflow, not an Euler attitude chart. Aerodynamic angles derived from ground-relative velocity need a wind-residual qualification.
+
+For $J\dot\omega=\tau+\tau_0+W_*^\top\phi_R+d_R$, with $\tau_0$ the existing nominal wing moment, the reused law is
+
+$$
+\tau=\widehat K_s^\top s_c+\widehat K_r^\top r_c-\widehat\Theta_R^\top\phi_R-\tau_0,
+\qquad K_s^*=-D_sJ,\quad K_r^*=J,\quad\Theta_R^*=W_*.
+$$
+
+The target, $s_c,r_c$ and hybrid switching rule are exactly those derived in Section 4 of the earlier review. The independent direct updates are
+
+$$
+\dot{\widehat K}_s=-\Gamma_s s_cs_c^\top,\quad
+\dot{\widehat K}_r=-\Gamma_r r_cs_c^\top,\quad
+\dot{\widehat\Theta}_R=\Gamma_R\phi_Rs_c^\top.
+$$
+
+Here $\widehat\Theta_R$ is 11-by-3 and $\Gamma_R$ is 11-by-11; the two K estimates and gains are 3-by-3. No baseline-torque copy is appended. The shared proof yields $\dot V_c=-s_c^\top D_ss_c-k\lambda\|\epsilon_c\|^2+s_c^\top J^{-1}d_R$ and a decrease at the specified branch jumps. Old Euler dead-zone/leakage/projection settings cannot be pasted onto this proof unchanged.
+
+This proposal is distinct from the already integrated QRBP geometric entry, which currently uses eight rotational functions (five gyro and three wing functions). Neither that entry nor the shared quaternion kernel is changed here. The eleven-function candidate has matching and dimension consistency, but has not been instantiated or flight-tested in this review. Selection and tuning remain separate from this regressor correction.
+
+**No QRBP attitude constraint:** The earlier blanket mission instruction to avoid pitch near ±90° is superseded for QRBP by the user's current requirement. The proposed formulation must accommodate vertical takeoff, horizontal cruise and large headings. At zero force or heading/thrust alignment the reference generator must retain a valid orientation or relax heading priority as already derived; that is a command-geometry issue, not an attitude prohibition. No mathematical statement here promises arbitrary maneuver feasibility beyond the vehicle's physical control authority.
+
+### 7. Implemented fix, cost and validation
+
+The replacement function is:
+
+```cpp
+void mrac_omega::compute_outer_loop_regressor()
+{
+    const Matrix3d force_basis = cim.aero.states.v_norm_sq * cim.R_J_I * cim.R_W_J;
+    const double basis_scale = std::sqrt(3.0);
+    cim.outer_loop_regressor << basis_scale * force_basis.col(0),
+                                basis_scale * force_basis.col(1),
+                                basis_scale * force_basis.col(2);
+}
+```
+
+The accompanying changes are exactly the four implementation/configuration files listed in the current README. Runtime uses one fixed 3-by-3 product and fixed-size scaling/stacking, and removes repeated trigonometric expansion and 54 integrated coefficients. No allocation, inversion, loop validator, flight abort, new dependency or integration-rate change is added. Target execution time has not been measured.
+
+**Validation:** A C++17 harness compiled the actual member definitions, parameter reader, regressor methods, translational force method, packing methods, projection/adaptive helpers and CSV logger bodies with `-Wall -Wextra -Werror -pedantic` and undefined-behavior sanitization. All **44,162 checks** passed, including 4,000 randomized basis/reduction cases, 654 active projection cases, zero force, pitch ±90° for the basis only, large heading values, the side-force counterexample, every state-buffer slot, the positive Theta gradient and 259 matching CSV fields. The largest absolute comparison residual was $4.323\times10^{-14}$. Runtime Eigen allocation was disabled. A standard-array alias replaces Boost array storage in the host harness; ROS, publication and the Boost stepping driver are not compiled. The held-step algebra is tested explicitly, not claimed as a full production build. Separately, 2,000 randomized scalar-mass/aerodynamic substitutions passed with maximum residual $5.83\times10^{-14}$; the augmented-storage identity residual was $4.45\times10^{-16}$. Exact symbolic checks confirmed rank nine for the force functions, the five-function full-inertia gyro identity, and rank six for the proposed aerodynamic moment functions. JSON comparison confirmed every value outside the two reshaped arrays is unchanged. The separate non-pitch harness reproduced both projection counterexamples, the sampled overshoot and WNG-005 using production functions. No ROS/PX4 build, SIL, HIL or flight test was run; ROS/colcon are unavailable here.
+
+**How Giri should check:** Build with `colcon build --packages-select acsl_flight`; run the normal Chrono SIL workflow at 100 Hz, including hover, transition, cruise, nonzero sideslip and large headings. Compare force terms in the documented coefficient coordinates and use the new CSV header. Include the corrected zero-beta side-force example. Coordinate-singularity acceptance belongs to the separate quaternion proposal, not to a claim that this Euler-only patch meets the unrestricted-attitude requirement.
+
+**Audit disposition:** CS-07 regressor duplication, its side-force direction error and FS-024's gain-file shape mismatch are implemented. FS-032's physical residual model, joint attitude argument and full robust/cascade proof remain open. WNG-003, FS-028, FS-026 and FS-017 retain their separate scopes. CS-09/MRAC_OBSERVER has its own matching/estimator review and is not modified by this patch. Original register rows and Giri's statuses remain intact.
+
+**Implemented:** Yes, for the authorized `MRAC_OMEGA` regressor and dimension changes on local `dev`, December 10, 2026. The separate quaternion alternative is derived/proposed only. No remote push or message to Giri was performed.
+
+
+### 8. Other Euler issues reported for joint decision
+
+Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following entries are **reported only**. They introduce no additional controller changes. Existing identifiers are retained; the only new issue is WNG-005 below.
+
+| Issue | Evidence and classification | Decision still needed |
+|---|---|---|
+| **WNG-005 — aerodynamic angle-table coverage** | Confirmed implementation defect: the truncated pi constant leaves reachable `atan2` values outside every airfoil interval, returning zero lift, drag and moment coefficients. It occurs at zero vehicle pitch too. | Approve a precise pi constant and a consistent endpoint convention; do not silently refit the coefficient curves. |
+| **FS-028 — sampled parameter containment** | Confirmed limitation of the current derivative projection: a parameter norm can step from 0.24 to 0.25500625 at 100 Hz despite an outer radius of 0.25. This is a constructed operator case, not an observed flight event. | Decide whether to extend completed-step containment to this controller. |
+| **WNG-003 — unequal-gain projection** | The actual projector violates the generic Gamma-inverse inequality for some nonzero ideal K matrices inside the inner ball. However, the specific outer matching above uses zero ideal K matrices; radial projection is dissipative in that special case. | Decide which matching model and guarantee are intended before treating a metric change as necessary. |
+| **FS-032 — aerodynamic and inertia matching** | Constant $V^2C$ coefficients do not automatically represent angle-dependent wing/vertical-surface uncertainty. The three gyro products also omit square-rate terms from general off-diagonal inertia uncertainty. Nominal full-inertia feedforward is already present. | Establish the residual model and bounds, or agree a larger function space. Do not assume small heading, zero side force or exact cancellation from the vehicle geometry. |
+| **YAW-07 / FS-032 — finite-angle body/Euler coupling** | Proof qualification independent of pitch singularity: at pitch zero and roll 60°, the body-z restoring acceleration from a 0.1 rad yaw error has an Euler pitch component of $3\sin60^\circ=2.5981$ rad/s² and a yaw component of $-3\cos60^\circ=-1.5$ rad/s² under the shipped $K_{p,\psi}=30$. This is not the decoupled Euler acceleration $[0,0,-3]^\top$. | Decide whether a finite-angle Euler proof is worth pursuing, or address this in the separate quaternion formulation. No instability is inferred from this instantaneous coupling alone. |
+| **FS-026 — acceleration-filter scaling** | Confirmed tuning choice: all three body-rate derivative filters have $H(s)=375s/(s^2+50s+2500)$, so their low-frequency output is approximately $0.15\dot\omega_d$. They are not exact acceleration cancellation. | Include the residual in the analysis and let Giri determine whether the existing attenuation should change. |
+
+For the WNG-003 test, put 0.12 in rows 1 and 5 of the first column of $\widehat K_x$ (zero-based), and choose $K_x^*=0.149\,\Gamma_x^{-1}\widehat K_x/\|\Gamma_x^{-1}\widehat K_x\|_F$. With outward derivative $Y=\widehat K_x$, the actual production projector gives
+
+$$
+\langle\widehat K_x-K_x^*,\Gamma_x^{-1}(\operatorname{Proj}(\widehat K_x,Y)-Y)\rangle_F
+=0.001596032638>0.
+$$
+
+The corresponding three-row Kr example, using rows 1 and 2 and its shipped gain, gives 0.3688612078. The ideal norm is 0.149, inside the inner radius 0.15. These demonstrate the generic operator issue; they do not establish that these nonzero ideal gains are required by the restricted matching model above.
+
+For FS-028, set only one element of the 12-by-3 Theta matrix to 0.24 and its raw derivative to 12.25. The implemented scalar radial projection multiplies the outward derivative by
+
+$$
+1-\frac{0.24^2-0.0225}{0.04}=0.1225.
+$$
+
+The projected derivative is 1.500625, hence the completed sample is $0.24+0.01(1.500625)=0.25500625$. The rate remains 100 Hz; no rate increase is proposed.
+
+The five-function gyro basis of the separate quaternion proposal is exact for full symmetric inertia. The retained Euler three-product basis is not: at $\omega=(p,0,0)$ its gyro entries vanish, whereas the unrepresented uncertain gyro term can be $(0,\Delta J_{xz}p^2,-\Delta J_{xy}p^2)$. This extends the existing FS-032 residual qualification without reopening Giri's decision to treat small off-diagonal effects as a disturbance; the bound still needs substantiation for the intended rates.
+
+## WNG-005 — QRBP airfoil tables exclude valid airflow angles
+
+**Severity:** Medium. The affected airflow band is narrow, but the resulting zero aerodynamic coefficients contradict both the table coverage and the minimum-drag handling. No flight instability has been demonstrated.
+
+**Location:** `src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp` constants; `aero_qrbp.hpp::compute_cl`, `compute_cd`, `compute_cm`. All four QRBP controllers evaluate these coefficients. MRAC_OMEGA, MRAC_OBSERVER and MRAC_GEOMETRIC use the aerodynamic inversion; PID_OMEGA computes/logs it but deliberately omits it from its control force and torque.
+
+**Code:**
+
+```cpp
+inline constexpr double PI = 3.1415;
+inline constexpr double DEG2RAD = (PI/180);
+inline constexpr double RAD2DEG = (180/PI);
+// Each coefficient function selects intervals this way:
+if (angle >= entry.min_angle && angle < entry.max_angle) { /* fitted value */ }
+return 0.0; // Default return if no range matches
+```
+
+**Problem:** `computeAeroStatesNACA0012Quad` uses `atan2`, whose output extends to the actual ±pi. The airfoil intervals end at ±3.1415 because they use the truncated platform constant. Thus valid inputs near both ends miss every interval. Correcting pi alone would still leave the exact positive endpoint uncovered by the half-open intervals; both aspects require an explicit convention. This is an airflow-domain defect, unrelated to the Euler pitch singularity. It is distinct from WNG-002's multi-turn yaw unwrap and FS-032's uncertainty-model qualifications.
+
+**When it fails:** At zero vehicle pitch, body velocity $(u,v,w)=(0.0001,0,10)$ m/s and zero body rate gives angle of attack $\operatorname{atan2}(0.0001,-10)=\pi-10^{-5}$ rad. Both wings have this same angle, and the production functions return $C_d=C_l=C_m=0$. At $\alpha=3.141499$ rad, immediately inside the table, they return $C_d=0.004705434$, $C_l\approx0.07599276$ and $C_m=-0.3$. The approximately 0.00531° excluded band at each end is reachable without any pitch singularity. The functions also return zero at the actual positive and negative pi values.
+
+**Proposed fix, not applied:** Use a precise C++17-compatible pi constant and canonicalize the exact positive endpoint to negative pi in each coefficient evaluator. This is an endpoint/domain proposal; it does not fit new aerodynamic data or claim that the existing curves become continuous across the reversed-flow boundary.
+
+```diff
+--- a/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp
+@@
+-    inline constexpr double PI = 3.1415;
++    inline constexpr double PI = 3.141592653589793238462643383279502884;
+--- a/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/aerodynamics/aero_qrbp.hpp
+@@
+ inline double compute_cl(double angle)
+ {
++    if (angle == PI) angle = -PI;
+@@
+ inline double compute_cd(double angle)
+ {
++    if (angle == PI) angle = -PI;
+@@
+ inline double compute_cm(double angle)
+ {
++    if (angle == PI) angle = -PI;
+```
+
+**Impact:** The precise constant also slightly changes existing degree/radian conversions wherever this platform constant is used. Review that shared effect before implementation. Endpoint handling adds one comparison per coefficient evaluation, with no allocation or model extension. The existing fitted endpoint values have their own asymmetry; smoothing or refitting them would be a separate design decision.
+
+**How to check:** The host counterexample compiles and calls the actual three coefficient functions. If a fix is authorized, add checks at both exact endpoints, adjacent representable values, the two narrow uncovered bands, ordinary table boundaries and the real `atan2`/wing pipeline. Then run the production build and the relevant QRBP SIL cases. No production source was changed for this finding.
+
+**Confidence:** Confirmed from source and a compiled reproduction using the current platform constants. **Implemented:** No. Reported for joint decision as requested on December 10, 2026.
+
+### CS-07 implemented source diff relative to 1237648
+
+This zero-context display records the applied regressor/dimension change, with trailing whitespace omitted. Use the packaged patch/bundle for application. The WNG-005 diff above is a separate unapplied proposal.
+
+```diff
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+index 8cf862e..c6830ed 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp
+@@ -67 +67 @@ using namespace _adaptive_laws_;
+-#define NSI 202
++#define NSI 148
+diff --git a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+index 394d530..4d3c6f6 100644
+--- a/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
++++ b/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp
+@@ -82 +82 @@ struct controller_internal_paramters
+-    Matrix<double, 30, 30> Gamma_Theta_tran;
++    Matrix<double, 12, 12> Gamma_Theta_tran;
+@@ -187 +187 @@ struct controller_integrated_state_members
+-    Matrix<double, 30, 3> Theta_hat_tran;
++    Matrix<double, 12, 3> Theta_hat_tran;
+@@ -254 +254 @@ struct controller_internal_members
+-    Matrix<double, 30, 3> Theta_hat_tran_dot;
++    Matrix<double, 12, 3> Theta_hat_tran_dot;
+@@ -256,3 +256,4 @@ struct controller_internal_members
+-    // Translational regressor vector
+-    Matrix<double, 27, 1> outer_loop_regressor;
+-    Matrix<double, 30, 1> augmented_outer_loop_regressor;
++    // Translational basis: sqrt(3) times the stacked inertial drag/side/lift columns.
++    Matrix<double, 9, 1> outer_loop_regressor;
++    // Baseline force followed by the nine aerodynamic entries.
++    Matrix<double, 12, 1> augmented_outer_loop_regressor;
+diff --git a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+index 076342d..a450901 100644
+--- a/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
++++ b/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json
+@@ -73,30 +73,12 @@
+-          [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+-          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++          [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+@@ -175,34 +157,16 @@
+-          "scaling_coef": 0.01,
+-          "matrix": [
+-            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+-          ]
+-        },
++        "scaling_coef": 0.01,
++        "matrix": [
++          [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
++          [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++        ]
++      },
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+index b2d8279..f1f8644 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+@@ -91 +91 @@ void mrac_omega::read_params(const std::string& jsonFile) {
+-	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
++	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 12, 12>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
+@@ -310 +310 @@ void mrac_omega::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_arr
+-// Function to compute the outerloop regressor vector
++// Inertial aerodynamic basis, ordered by wind drag, side force and lift columns.
+@@ -313,40 +313,9 @@ void mrac_omega::compute_outer_loop_regressor()
+-    // cache the variables
+-    double sph = sin(cim.eta_rot(0));
+-    double cph = cos(cim.eta_rot(0));
+-    double sth = sin(cim.eta_rot(1));
+-    double cth = cos(cim.eta_rot(1));
+-    double sps = sin(cim.eta_rot(2));
+-    double cps = cos(cim.eta_rot(2));
+-    double sa = sin(cim.aero.states.alpha);
+-    double ca = cos(cim.aero.states.alpha);
+-    double sb = sin(cim.aero.states.beta);
+-    double cb = cos(cim.aero.states.beta);
+-    double v_norm_sq = cim.aero.states.v_norm_sq;
+-
+-    cim.outer_loop_regressor << -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
+-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
+-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
+-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
+-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
+-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
+-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
+-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
+-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
+-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
+-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
+-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
+-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
+-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
+-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
+-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
+-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
+-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
+-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
+-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
+-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
+-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
+-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
+-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
+-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
+-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
+-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth);
++    // R_J_I maps body to inertial; R_W_J maps wind force coordinates to body.
++    const Matrix3d force_basis = cim.aero.states.v_norm_sq * cim.R_J_I * cim.R_W_J;
++
++    // The orthonormal reduction retains the effective update and parameter norm
++    // of three identical coefficient blocks with equal gains and zero initialization.
++    const double basis_scale = std::sqrt(3.0);
++    cim.outer_loop_regressor << basis_scale * force_basis.col(0),
++                                basis_scale * force_basis.col(1),
++                                basis_scale * force_basis.col(2);
+```
+
+### Reproduce the regressor checks
+
+Save this block as `check_qrbp.py` outside the repository and run `python check_qrbp.py /absolute/path/to/checkout`. The checkout needs its existing Eigen/JSON dependency files. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script extracts production functions and creates only temporary host fixtures beside itself; it does not edit the repository.
+
+```python
+from pathlib import Path
+import re, subprocess, sys, json
+root=Path(sys.argv[1]).resolve(); out=Path(__file__).resolve().parent
+inc=root/'src/acsl_flight/include'; rel=Path('control/platforms/qrbp/control_algorithms/MRAC_OMEGA')
+source=(root/'src/acsl_flight/src'/rel/'MRAC_OMEGA.cpp').read_text()
+old=subprocess.check_output(['git','show','1237648:src/acsl_flight/src/'+str(rel)+'/MRAC_OMEGA.cpp'],cwd=root,text=True)
+def fn(s,token):
+ i=s.index(token);a=s.index('{',i);n=1;b=a+1
+ while n:
+  n+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[i:b]
+helper=(inc/'utils/flightstack_helpers/helper_functions.hpp').read_text()
+helpers=''
+for t in ['template<typename Scalar, int Rows, int Cols>\n    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix', 'template<typename T, int Rows, int Cols, std::size_t N>\n    inline void assignElementsToDxdt', 'template<typename T, int Rows, int Cols, std::size_t N>\n    inline void assignElementsToMembers', 'template <typename Scalar>\n    inline Eigen::Matrix<Scalar, 3, 3> aeroDCMQuadNED', 'template <typename Scalar>\n    inline Eigen::Matrix<Scalar, 3, 3> rotationMatrix321LocalToGlobal']:
+ helpers+='\n'+fn(helper,t)
+laws=(inc/'utils/adaptive_laws/adaptive_laws.hpp').read_text()
+helpers+='\n'+fn(laws,'template <typename Der1, typename Der2, typename Der3, typename Der4>\ninline auto AdaptiveLawDeadZoneEMod')
+loghelpers=(inc/'utils/flight_log/flight_log.hpp').read_text()
+for name in ['appendEigenData','generateMatrixHeaders']:
+ helpers+='\n'+fn(loghelpers,'template <typename Derived>\ninline void blackbox::'+name).replace('blackbox::','')
+aero=(inc/'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp').read_text()
+members=(inc/rel/'MRAC_OMEGA_members.hpp').read_text()
+members=re.sub(r'#include "(?:qrbp|aero_qrbp)\.hpp"[^\n]*','',members)
+members='namespace _qrbp_ {\n'+'\n'.join(fn(aero,'struct '+n)+';' for n in ['AeroStates','AeroCoeff','AeroDynamicMembers'])+'\n}\n'+members
+oldbasis=fn(old,'void mrac_omega::compute_outer_loop_regressor()')
+oldbasis=oldbasis[oldbasis.index('{'):].replace('cim.outer_loop_regressor <<','Matrix<double,27,1> result; result <<')
+oldbasis=oldbasis[:-1]+'return result;}'
+oldbasis='Matrix<double,27,1> oldBasis(const controller_internal_members& cim)'+oldbasis
+methods='\n'.join(fn(source,'void mrac_omega::'+n).replace('mrac_omega::','Harness::') for n in ['read_params','assign_from_rk4','model','compute_outer_loop_regressor','compute_innner_loop_regressor','compute_translational_control_in_I'])
+logger=(root/'src/acsl_flight/src'/rel/'MRAC_OMEGA_logger.cpp').read_text()
+for name in ['logInitHeaders','logLogData']:
+ f=fn(logger,'void mrac_omega_logger::'+name).replace('void mrac_omega_logger::','std::string Log::').replace('BOOST_LOG(logger_logdata) << oss.str();','return oss.str();')
+ methods+='\n'+f
+(out/'boost').mkdir(exist_ok=True)
+(out/'boost/array.hpp').write_text('#pragma once\n#include <array>\nnamespace boost {template<class T,std::size_t N>using array=std::array<T,N>;}\n')
+nsi=int(re.search(r'#define NSI (\d+)',(inc/rel/'MRAC_OMEGA.hpp').read_text()).group(1))
+code=r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#define EIGEN_INITIALIZE_MATRICES_BY_ZERO
+#include <Eigen/Dense>
+#include <Eigen/Geometry>
+#include <nlohmann/json.hpp>
+#include <boost/array.hpp>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+#include <random>
+#include <string>
+#include <chrono>
+#include <limits>
+#include "projection_operator.hpp"
+#include "deadzone_opertator.hpp"
+using namespace Eigen;
+using namespace _deadzone_operator_;
+namespace _config_param_ {constexpr bool USE_PROJECTION_OPERATOR=true;}
+template<class T,std::size_t N>using rk4_array=boost::array<T,N>;
+'''+helpers+'\n'+members+'\nusing namespace _qrbp_::_mrac_omega_;\n'+f'constexpr size_t NSI={nsi};\n'+r'''
+const double MASS=1.68817748,G=9.81;const Vector3d e3_basis(0,0,1);
+struct Harness {
+ controller_internal_paramters cip{};controller_internal_members cim{};controller_integrated_state_members csm{};
+ rk4_array<double,NSI> y{},dy{};
+ void read_params(const std::string&);void assign_from_rk4();void model(const rk4_array<double,NSI>&,rk4_array<double,NSI>&,double);
+ void compute_outer_loop_regressor();void compute_innner_loop_regressor();void compute_translational_control_in_I();
+};
+struct Log {controller_internal_members* CIM;controller_integrated_state_members* CSM;
+ Matrix<float,8,1> control=Matrix<float,8,1>::Zero();Matrix<float,8,1>* cntrl_input=&control;
+ std::string logInitHeaders();std::string logLogData();};
+'''+oldbasis+'\n'+methods+r'''
+int checks=0,active=0;double worst=0;
+void check(bool value,const char* msg){++checks;if(!value)throw std::runtime_error(msg);}
+template<class A,class B>void close(const A& a,const B& b,const char* msg,double tol=2e-11){double d=(a-b).norm();worst=std::max(worst,d);check(d<=tol*(1+a.norm()+b.norm()),msg);}
+int main(int argc,char**argv){
+ if(argc!=2)return 2;
+ Harness h;h.read_params(argv[1]);
+ check(h.cip.Gamma_Theta_tran.rows()==12&&h.cip.Gamma_Theta_rot.rows()==12,"gain dimensions");
+ close(h.cip.Gamma_Theta_tran,0.01*Matrix<double,12,12>::Identity(),"trans gain unchanged");
+ close(h.cip.Gamma_Theta_rot,0.01*Matrix<double,12,12>::Identity(),"rot gain unchanged");
+ static_assert(NSI==148);static_assert(decltype(h.csm.Theta_hat_tran)::RowsAtCompileTime==12);
+ Matrix<double,30,12> U=Matrix<double,30,12>::Zero();U.topLeftCorner<3,3>().setIdentity();
+ for(int k=0;k<3;++k)U.block<9,9>(3+9*k,3)=Matrix<double,9,9>::Identity()/std::sqrt(3.0);
+ close(U.transpose()*U,Matrix<double,12,12>::Identity(),"orthonormal reduction");
+ std::mt19937_64 gen(20261210);std::uniform_real_distribution<double>d(-1,1);
+ Eigen::internal::set_is_malloc_allowed(false);
+ for(int n=0;n<4000;++n){
+  h.cim.eta_rot<<3.14*d(gen),1.7*d(gen),10*d(gen);
+  if(n<3)h.cim.eta_rot(1)=(n-1)*std::acos(-1.)/2;
+  h.cim.R_J_I=rotationMatrix321LocalToGlobal(h.cim.eta_rot(0),h.cim.eta_rot(1),h.cim.eta_rot(2));
+  h.cim.aero.states.alpha=3.14*d(gen);h.cim.aero.states.beta=1.57*d(gen);h.cim.aero.states.v_norm_sq=n==0?0:100*std::abs(d(gen));
+  h.cim.R_W_J=aeroDCMQuadNED(h.cim.aero.states.alpha,h.cim.aero.states.beta);
+  h.compute_outer_loop_regressor();Matrix<double,27,1> old=oldBasis(h.cim);
+  close(old.head<9>(),old.segment<9>(9),"duplicate block two");close(old.head<9>(),old.tail<9>(),"duplicate block three");
+  close(h.cim.outer_loop_regressor.head<3>()/std::sqrt(3.),old.head<3>(),"drag preserved");
+  close(h.cim.outer_loop_regressor.tail<3>()/std::sqrt(3.),old.segment<3>(6),"lift preserved");
+  Vector3d defect=h.cim.aero.states.v_norm_sq*std::sin(h.cim.aero.states.alpha)*(std::cos(h.cim.aero.states.beta)-std::sin(h.cim.aero.states.beta))*h.cim.R_J_I.col(0);
+  close(old.segment<3>(3)-h.cim.outer_loop_regressor.segment<3>(3)/std::sqrt(3.),defect,"side basis correction");
+  Vector3d a(d(gen),d(gen),d(gen));Matrix<double,9,3> ideal;
+  for(int k=0;k<3;++k)ideal.block<3,3>(3*k,0)=a(k)/std::sqrt(3.)*Matrix3d::Identity();
+  close(ideal.transpose()*h.cim.outer_loop_regressor,h.cim.aero.states.v_norm_sq*h.cim.R_J_I*h.cim.R_W_J*a,"physical matching all attitudes");
+  Matrix<double,12,3> th=Matrix<double,12,3>::Random();th*=((n%2==0)?.20:.1)/th.norm();
+  Matrix<double,30,3> oldth=U*th;Matrix<double,12,1> phi;phi<<Vector3d(d(gen),d(gen),d(gen)),h.cim.outer_loop_regressor;
+  Matrix<double,30,1> oldphi=U*phi;RowVector3d s(d(gen),d(gen),d(gen));
+  Matrix<double,12,12> gam=.01*Matrix<double,12,12>::Identity();Matrix<double,30,30> oldgam=.01*Matrix<double,30,30>::Identity();
+  double dz=(n%3)/2.;
+  Matrix<double,12,3> upd=AdaptiveLawDeadZoneEMod(-gam,dz,-phi,s,.5,th);
+  Matrix<double,30,3> oldupd=AdaptiveLawDeadZoneEMod(-oldgam,dz,-oldphi,s,.5,oldth);
+  close(oldupd,U*upd,"gradient and leakage reduction");
+  const auto pn=_projection_operator_::_ball_::projectionMatrix(th,upd,.0225,.04);
+  const auto po=_projection_operator_::_ball_::projectionMatrix(oldth,oldupd,.0225,.04);
+  active+=pn.projection_operator_activated;
+  check(pn.projection_operator_activated==po.projection_operator_activated,"projection flag reduction");
+  close(po.projected_matrix,U*pn.projected_matrix,"projected update reduction");
+  close(oldth.transpose()*oldphi,th.transpose()*phi,"force reduction");
+  close(oldth+.01*po.projected_matrix,U*(th+.01*pn.projected_matrix),"100 Hz held-step reduction");
+ }
+ check(active>0,"projection active cases exercised");
+ h.cim.eta_rot.setZero();h.cim.R_J_I.setIdentity();h.cim.aero.states.alpha=.3;h.cim.aero.states.beta=0;h.cim.aero.states.v_norm_sq=1;
+ h.cim.R_W_J=aeroDCMQuadNED(.3,0.);h.compute_outer_loop_regressor();
+ check(std::abs(oldBasis(h.cim)(3)-std::sin(.3))<1e-14,"reproduced old side defect");
+ check(h.cim.outer_loop_regressor(3)==0,"corrected zero side x");
+ for(auto f:{&h.cim.filter_roll_d,&h.cim.filter_pitch_d,&h.cim.filter_omega_x_d,&h.cim.filter_omega_y_d,&h.cim.filter_omega_z_d}){
+  Matrix2d A;A<<0,1,-4,-3;Vector2d B(0,4);RowVector2d C(0,1);f->setMatrices(A,B,C);
+ }
+ for(size_t k=0;k<NSI;++k)h.y[k]=k+.25;
+ h.assign_from_rk4();check(h.csm.Theta_hat_tran(0,0)==49.25&&h.csm.Theta_hat_tran(11,2)==84.25,"new theta packing");
+ check(h.csm.e_rot_omega_ref_I(0)==85.25&&h.csm.Theta_hat_rot(11,2)==147.25,"tail packing");
+ h.cim.e_tran_pos.setConstant(1);h.cim.e_tran_pos_ref.setConstant(2);h.cim.x_tran_ref_dot.setConstant(3);
+ h.cim.K_hat_x_tran_dot.setConstant(4);h.cim.K_hat_r_tran_dot.setConstant(5);h.cim.Theta_hat_tran_dot.setConstant(6);
+ h.cim.e_rot_omega_ref.setConstant(7);h.cim.e_rot_eta.setConstant(8);h.cim.omega_rot_ref_dot.setConstant(9);
+ h.cim.K_hat_x_rot_dot.setConstant(10);h.cim.K_hat_r_rot_dot.setConstant(11);h.cim.Theta_hat_rot_dot.setConstant(12);
+ h.dy.fill(std::numeric_limits<double>::quiet_NaN());h.model(h.y,h.dy,0);
+ for(double v:h.dy)check(std::isfinite(v),"all derivative slots assigned");
+ check(h.dy[49]==6&&h.dy[84]==6&&h.dy[85]==7&&h.dy[147]==12,"derivative block endpoints");
+ h.y.fill(0.);h.assign_from_rk4();h.cim.PACK_PLACEHOLDER;
+ Eigen::internal::set_is_malloc_allowed(true);
+ Log log{&h.cim,&h.csm};std::string headers=log.logInitHeaders(),data=log.logLogData();
+ check(std::count(headers.begin(),headers.end(),',')==std::count(data.begin(),data.end(),','),"CSV columns match");
+ int count=0;size_t pos=0;while((pos=headers.find("Theta_hat_translational index-(",pos))!=std::string::npos){++count;pos+=24;}
+ check(count==36,"36 reduced translational theta columns");
+ std::cout<<"PASS "<<checks<<" checks; "<<active<<" active projection cases; max absolute comparison residual "<<worst<<"; CSV fields "<<std::count(headers.begin(),headers.end(),',')<<"\n";
+}
+'''
+# Execute the actual translational method with its production reduced state and gains.
+code=code.replace('h.cim.PACK_PLACEHOLDER;', '''h.cip.P_tran.setIdentity();h.cip.B_tran.setZero();h.cip.B_tran.bottomRows<3>().setIdentity();
+ h.cip.A_ref_tran.setZero();h.cip.A_ref_tran.topRightCorner<3,3>().setIdentity();h.cip.A_ref_tran.bottomLeftCorner<3,3>()=-h.cip.Kp_refmod_tran;h.cip.A_ref_tran.bottomRightCorner<3,3>()=-h.cip.Kd_refmod_tran;
+ h.cip.B_ref_tran.setZero();h.cip.B_ref_tran.bottomRows<3>()=Matrix3d::Identity()/MASS;
+ h.cim.x_tran<<.1,-.2,.3,.05,-.04,.02;h.compute_translational_control_in_I();
+ check(h.cim.mu_tran_I.allFinite()&&h.cim.Theta_hat_tran_dot.allFinite(),"production force and derivative finite");
+ Matrix<double,12,3> expected=h.cip.Gamma_Theta_tran*h.cim.dead_zone_value_translational*h.cim.augmented_outer_loop_regressor*(h.cim.e_tran.transpose()*h.cip.P_tran*h.cip.B_tran);
+ close(h.cim.Theta_hat_tran_dot,expected,"production positive Theta gradient");''')
+(out/'qrbp_test.cpp').write_text(code)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
+cmd=['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(out),'-I'+str(inc/'utils/flightstack_helpers'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'qrbp_test.cpp'),'-o',str(out/'qrbp_test')]
+subprocess.run(cmd,check=True)
+subprocess.run([str(out/'qrbp_test'),str(root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json')],check=True)
+```
+
+### Reproduce the non-pitch counterexamples
+
+Save this block as `check_other_issues.py` outside the repository and run `python check_other_issues.py /absolute/path/to/checkout`. The checkout needs its existing Eigen/JSON dependency files. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script extracts production functions and creates only temporary host fixtures beside itself; it does not edit the repository.
+
+```python
+from pathlib import Path
+import re,subprocess,sys
+root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent;inc=root/'src/acsl_flight/include'
+def fn(s,token):
+ i=s.index(token);a=s.index('{',i);n=1;b=a+1
+ while n:n+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[i:b]
+aero=(inc/'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp').read_text();vehicle=(inc/'control/platforms/qrbp/qrbp.hpp').read_text()
+const='\n'.join(re.search('inline constexpr double '+n+r'\s*=[^;]+;',vehicle).group() for n in ['PI','DEG2RAD','RAD2DEG'])
+func='\n'.join(fn(aero,'inline double '+n) for n in ['compute_cl','compute_cd','compute_cm'])
+code=r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#include <Eigen/Dense>
+#include <iostream>
+#include <iomanip>
+#include <cmath>
+#include "projection_operator.hpp"
+'''+const+'\n'+func+r'''
+template<int N>void project(const Eigen::Matrix<double,N,N>& g,int i,int j){
+ Eigen::Matrix<double,N,3>x=Eigen::Matrix<double,N,3>::Zero();x(i,0)=.12;x(j,0)=.12;
+ Eigen::Matrix<double,N,3>star=g.llt().solve(x);star*=.149/star.norm();
+ auto projected=_projection_operator_::_ball_::projectionMatrix(x,x,.0225,.04);
+ double extra=((x-star).cwiseProduct(g.llt().solve(projected.projected_matrix-x))).sum();
+ if(extra<=0)throw std::runtime_error("counterexample did not reproduce");
+ std::cout<<"N="<<N<<" weighted projection contribution "<<extra<<"\n";
+}
+int main(){
+ std::cout<<std::setprecision(14);
+ Eigen::internal::set_is_malloc_allowed(false);
+ Eigen::Matrix<double,6,6>gx=Eigen::Matrix<double,6,6>::Zero();gx.diagonal()<<.5,1.,.625,.25,.4,.15;project<6>(gx,1,5);
+ Eigen::Matrix3d gr=Eigen::Matrix3d::Zero();gr.diagonal()<<.01,.012,.001;project<3>(gr,1,2);
+ Eigen::Matrix<double,12,3>x=Eigen::Matrix<double,12,3>::Zero(),y=x;x(0,0)=.24;y(0,0)=12.25;
+ auto p=_projection_operator_::_ball_::projectionMatrix(x,y,.0225,.04);double next=(x+.01*p.projected_matrix).norm();
+ if(next<=.25)throw std::runtime_error("sampled overshoot did not reproduce");
+ std::cout<<"Sampled parameter norm "<<next<<"\n";
+ double pi=std::acos(-1.);
+ for(double a:{PI-1e-6,pi-1e-5,pi,-pi+1e-5,-pi}){
+  std::cout<<"alpha="<<a<<" Cd="<<compute_cd(a)<<" Cl="<<compute_cl(a)<<" Cm="<<compute_cm(a)<<"\n";
+ }
+ const double attack=std::atan2(.0001,-10.);
+ if(attack<=PI||compute_cd(attack)!=0.||compute_cm(attack)!=0.)throw std::runtime_error("airflow endpoint failure did not reproduce");
+ std::cout<<"PASS: actual coefficient functions return zero for reachable near-reversed flow.\n";
+}
+'''
+(out/'other_issues.cpp').write_text(code)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
+subprocess.run(['g++','-std=c++17','-O1','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-isystem',str(deps/'eigen'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'other_issues.cpp'),'-o',str(out/'other_issues')],check=True)
+subprocess.run([str(out/'other_issues')],check=True)
 ```

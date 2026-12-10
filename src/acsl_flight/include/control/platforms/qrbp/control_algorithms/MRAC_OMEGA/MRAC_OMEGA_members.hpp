@@ -79,7 +79,7 @@ struct controller_internal_paramters
     // Translational Adaptive gains
     Matrix<double, 6, 6> Gamma_x_tran;
     Matrix<double, 3, 3> Gamma_r_tran;
-    Matrix<double, 30, 30> Gamma_Theta_tran;
+    Matrix<double, 12, 12> Gamma_Theta_tran;
 
     // Translational parameters Lyapunov equation
     Matrix<double, 6, 6> Q_tran;
@@ -184,7 +184,7 @@ struct controller_integrated_state_members
     Matrix<double, 3, 3> K_hat_r_tran;
 
     // Translational Adaptive gains for Theta
-    Matrix<double, 30, 3> Theta_hat_tran;
+    Matrix<double, 12, 3> Theta_hat_tran;
 
     // Integral error between the angular velocity reference model and the desired angular velocity
 	Matrix<double, 3, 1> e_rot_omega_ref_I;
@@ -251,11 +251,12 @@ struct controller_internal_members
     Matrix<double, 3, 3> K_hat_r_tran_dot;
 
     // Translational Adaptive gains for Theta for integration
-    Matrix<double, 30, 3> Theta_hat_tran_dot;
+    Matrix<double, 12, 3> Theta_hat_tran_dot;
 
-    // Translational regressor vector
-    Matrix<double, 27, 1> outer_loop_regressor;
-    Matrix<double, 30, 1> augmented_outer_loop_regressor;
+    // Translational basis: sqrt(3) times the stacked inertial drag/side/lift columns.
+    Matrix<double, 9, 1> outer_loop_regressor;
+    // Baseline force followed by the nine aerodynamic entries.
+    Matrix<double, 12, 1> augmented_outer_loop_regressor;
 
     // Translational error
     Matrix<double, 6, 1> e_tran;

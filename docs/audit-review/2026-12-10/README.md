@@ -1,4 +1,43 @@
-# Three proposed alternatives to the geometric MRAC family
+# December 10 controller review: MRAC alternatives and QRBP regressor correction
+
+## Current increment: CS-07 / FS-032 QRBP review
+
+This increment starts at **dev `1237648`** and corrects only QRBP `MRAC_OMEGA`'s regressor and associated dimensions. It removes the three repeated aerodynamic blocks, corrects the side-force direction through the existing frame matrices, and reconciles both Theta gain arrays to 12-by-12. Orthonormal reduction preserves the effective adaptation rate, leakage and spherical parameter norm for the shipped equal gains and zero initial estimates. The side-force correction deliberately changes the erroneous function. The packed state count is 148, down from 202; CSV Theta columns fall from 90 to 36. Use the new column headers. The 100 Hz rate, numerical tuning, attitude law, filters, projection and actuators retain their existing settings.
+
+The complete reduced basis, coefficient transformation, matching conditions, augmented integral-state storage, adaptive signs, dimensions and checks are in [the CS-07 finding](Findings.md#cs-07--fs-032--qrbp-reduced-regressor-and-matching).
+
+**QRBP has no requested attitude restriction.** Its required operation includes vertical takeoff, horizontal cruise and large headings. The earlier blanket pitch-domain decision does not apply to QRBP. Per Dr. L'Afflitto's clarification, this Euler-controller patch is limited to the regressor problem. A separate proposal reuses the quaternion inner loop and attitude generator from the FS-017/YAW-06 work, with five full-inertia gyro functions and the six existing independent aerodynamic moment functions. It retains lateral terms. That proposal is documented, not coded here; physical aerodynamic residuals and vertical-surface effects still need justification.
+
+### Current audit work list
+
+| Group / issue | Current disposition |
+|---|---|
+| QRBP / WNG-005 | New confirmed airfoil-angle coverage defect; coefficients default to zero near reversed airflow. Reported only, with an unapplied proposed diff. |
+| CS-07 / FS-032, regressor | Duplicate blocks removed and side-force direction corrected; independent force basis has nine entries. |
+| CS-07 / FS-024 | Both configured Theta arrays now match the 12-by-12 readers; the effective scalar gains are unchanged. |
+| CS-07 / FS-032, matching | Retained PID integral-state matching and existing multiplier reconciled conditionally; physical aerodynamic residual and full robust/cascade arguments remain open. |
+| CS-07 / WNG-003 and FS-028 | Sampled containment remains open. Unequal-gain projection fails the generic nonzero-ideal inequality; the zero ideal K choice derived here is a compatible special case. |
+| CS-07 / FS-017, YAW-07 and FS-026 | Euler attitude/filter qualifications remain; the separate quaternion alternative is the proposed route to the unrestricted-attitude requirement. |
+| CS-09 / MRAC_OBSERVER | Its related regressor and estimator work remains separate; no source change here. |
+
+### Files to upload for this increment
+
+This file list is separate from the audit work list. The incremental patch/bundle contains exactly these seven repository files:
+
+| File | Purpose |
+|---|---|
+| `src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp` | Reduced DCM-based regressor and translational gain-reader size. |
+| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_members.hpp` | Reduced force-regressor, estimate and derivative dimensions. |
+| `src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.hpp` | 148-state integration buffer. |
+| `src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json` | Two 12-by-12 Theta arrays with their unchanged scalar gains. |
+| `docs/audit-review/2026-12-10/Findings.md` | Derivation, matching, authorization, source diff, tests and separate quaternion proposal. |
+| `docs/audit-review/2026-12-10/README.md` | This review and separate audit/file lists. |
+| `docs/AUDIT-PATCH-NOTES.md` | Append-only status update and QRBP requirement clarification. |
+
+The finding also reports non-pitch Euler issues for joint decision, as requested; none is silently fixed. Validation passed 44,162 host checks and 2,000 randomized matching cases, with separate compiled non-pitch counterexamples. Full results and reproducible checks are recorded in the finding. No production ROS/PX4 build, SIL, HIL or flight validation is claimed. No push or message to Giri was performed. The earlier MRAC-alternative/generator handoff below is retained as context; its 26-file cumulative package is **not** the file list for this increment.
+
+## Preceding MRAC-alternative and generator handoff
+
 
 Prepared on local `dev`, based on `d229b06` (December 10, 2026). This cumulative handoff proposes **three alternative architectures on QUADM, QRBP and X8**. It includes the separately authorized backstepping logarithm correction and supersedes the earlier single-layer and two-layer exports. Apply only the latest cumulative patch to the recorded base; do not stack the exports.
 
@@ -28,7 +67,7 @@ The shared MRAC kernels and generator use fixed-size Eigen matrices, vectors, qu
 
 The comment review expanded the shared kernels, all four controller adapters and their member/header/logger descriptions, and the corrected backstepping logarithm. All 18 edited C++ files retain identical non-comment tokens; all gain JSON files are unchanged. The 46 scope/order checks pass. This revision changes comments and documentation only, so the previously recorded numerical results continue to apply.
 
-For Euler-based controllers, missions are designed to keep pitch away from ±90°. This is an accepted operating-envelope restriction requiring no corrective implementation; mission design is responsible for adequate separation from the singularity.
+The earlier mission decision allowed an Euler pitch-domain restriction. The subsequent QRBP requirement above supersedes that decision for QRBP; this increment does not claim that the retained Euler attitude law meets the unrestricted-attitude requirement.
 
 ## FS-017 generator integrated with all three alternatives
 
