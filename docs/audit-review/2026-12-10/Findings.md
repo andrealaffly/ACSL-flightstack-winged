@@ -2,7 +2,7 @@
 
 Base: `dev` at `d229b06c29bf49a2527c715cb2616d2b29cc4df2`. Repository: `andrealaffly/ACSL-flightstack-winged`. This round proposes three alternatives: single-layer direct quaternion MRAC, both-loop two-layer MRAC, and a Theorem 10.2 outer-loop version; it does not reopen Giri's historical status rows.
 
-**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction and the subsequently authorized [WNG-005 airflow-table fix](#wng-005-authorized-implementation-and-comments-for-giri) and [FS-028 completed-step containment](#fs-028-qrbp-completed-step-parameter-containment), reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. Comments throughout the current increment explain the implementation for Giri. The earlier sections retain their historical bases.
+**Current increment:** The [CS-07 / FS-032 QRBP review](#cs-07--fs-032--qrbp-reduced-regressor-and-matching) below starts at `1237648`. It implements the scoped Euler regressor correction and the subsequently authorized [WNG-005 airflow-table fix](#wng-005-authorized-implementation-and-comments-for-giri), [FS-028 completed-step containment](#fs-028-qrbp-completed-step-parameter-containment) and [WNG-003 weighted continuous projection](#wng-003-qrbp-weighted-continuous-projection), reports other non-pitch issues for joint decision, and proposes a separate quaternion alternative. Comments throughout the current increment explain the implementation for Giri. The earlier sections retain their historical bases.
 
 ## YAW-06 / CS-02, CS-03, CS-08, CS-10: direct hybrid MRAC replacement
 
@@ -1219,6 +1219,8 @@ Thus the existing multiplier can be reconciled with the retained integral feedba
 
 The scalar Theta gain makes its existing Euclidean continuous projection compatible with the Gamma-inverse metric. The unequal `Gamma_x_tran` and `Gamma_r_tran` retain WNG-003's qualification for a general nonzero ideal K matrix. For the specific zero ideal K choices above, their radial corrections are dissipative in the weighted metric; the generic counterexample does not invalidate that special case. Finite-step containment remains FS-028. Neither issue is silently corrected by deleting regressor duplicates.
 
+**Later implementation:** The separately authorized [FS-028](#fs-028-qrbp-completed-step-parameter-containment) and [WNG-003](#wng-003-qrbp-weighted-continuous-projection) follow-ups below address these two operator properties for QRBP MRAC_OMEGA. The matching and robust/cascade qualifications above remain. The historical regressor derivation and its zero-ideal special case are retained for review.
+
 ### 6. Euler rotational loop and the separate quaternion proposal
 
 The Euler inner regressor has three gyro products and six distinct aerodynamic scalar functions. There are no three repeated blocks to delete from it. Its augmented size remains twelve, so FS-024 is resolved by storing exactly twelve rows and columns in the rotational JSON; the effective loaded gain remains $0.01I_{12}$.
@@ -1287,7 +1289,7 @@ The regressor correction changes the four MRAC_OMEGA implementation/configuratio
 
 ### 8. Other Euler issues reported for joint decision
 
-Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following table records that initial report. WNG-005 and FS-028 were later authorized and implemented as documented in [the airflow update](#wng-005-authorized-implementation-and-comments-for-giri) and [the parameter-containment update](#fs-028-qrbp-completed-step-parameter-containment); the other entries remain reported only. Existing identifiers are retained; the only new issue is WNG-005 below.
+Dr. L'Afflitto subsequently requested that non-pitch issues be reported and that further fixes be decided together. The following table records that initial report. WNG-005, FS-028 and WNG-003 were later authorized and implemented as documented in [the airflow update](#wng-005-authorized-implementation-and-comments-for-giri), [the parameter-containment update](#fs-028-qrbp-completed-step-parameter-containment) and [the continuous-projection update](#wng-003-qrbp-weighted-continuous-projection); the other entries remain reported only. Existing identifiers are retained; the only new issue is WNG-005 below.
 
 | Issue | Evidence and classification | Decision still needed |
 |---|---|---|
@@ -2329,4 +2331,294 @@ for enabled in [1, 0]:
     command = ['g++', '-std=c++17', '-O1', '-g0', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=undefined', '-fno-sanitize-recover=all', '-DPROJECTION_ENABLED='+str(enabled), '-isystem', str(deps/'eigen'), '-isystem', str(deps/'json/single_include'), '-I'+str(out), '-I'+str(inc/'utils/flightstack_helpers'), '-I'+str(inc/'utils/adaptive_laws/operators'), str(out/'check.cpp'), '-o', str(binary)]
     subprocess.run(command, check=True)
     subprocess.run([str(binary), str(root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json')], check=True)
+```
+
+
+## WNG-003 QRBP weighted continuous projection
+
+**Severity:** High for a general Gamma-inverse projection proof. The original counterexamples demonstrate failure of the operator inequality, not observed flight instability.
+
+**Authorization and implementation:** On December 10, 2026 (America/New_York), Dr. L'Afflitto instructed: “Go ahead and fix WNG-003 in QRBP MRAC_OMEGA using the weighted continuous projection. Keep the gains unchanged, comment the changes for Giri’s review, and update the audit documentation.” Individual message times are not supplied. Implemented locally on dev from `df64c1f`. Only `MRAC_OMEGA.cpp` changes in production; the shared helper, all gain files and other controllers are unchanged. This is a scoped update to existing WNG-003, not a new audit item.
+
+**Problem:** The four-argument continuous projector uses a Euclidean normal after the derivative has already been scaled by Gamma. For unequal gains and nonzero ideal matrices, its correction can contribute positively to the Gamma-inverse parameter-error energy. The scalar-gain paths and the previously derived zero-ideal outer matching are compatible special cases; neither supplies the general operator property requested here.
+
+**Implemented correction:** Each of the six continuous calls now supplies its corresponding positive adaptive gain as the fifth argument. For an estimate $M$, its already-scaled candidate derivative $Y$, and a symmetric positive-definite row gain $\Gamma$, define
+
+$$
+h=\frac{\|M\|_F^2-x_{\max}}{\epsilon},\qquad
+q=\langle M,Y\rangle_F,\qquad
+n=\langle M,\Gamma M\rangle_F.
+$$
+
+The reused helper returns
+
+$$
+\operatorname{Proj}_{\Gamma}(M,Y)=
+\begin{cases}
+Y-h\,\Gamma M\,q/n,&h>0\ \text{and}\ q>0,\\
+Y,&\text{otherwise}.
+\end{cases}
+$$
+
+Gamma weights the normal $M$; it does not multiply $Y$ again. Thus this is a projection correction, not a second application of the adaptive gain. The activation test, inner/outer whole-matrix balls, derivative laws, leakage/dead zones and projection switch are retained.
+
+| Estimate | Shape | Positive gain passed to continuous projection |
+|---|---|---|
+| $\widehat K_{x,\mathrm{tran}}$ | 6 by 3 | `Gamma_x_tran` |
+| $\widehat K_{r,\mathrm{tran}}$ | 3 by 3 | `Gamma_r_tran` |
+| $\widehat\Theta_{\mathrm{tran}}$ | 12 by 3 | `Gamma_Theta_tran` |
+| $\widehat K_{x,\mathrm{rot}}$ | 3 by 3 | `Gamma_x_rot` |
+| $\widehat K_{r,\mathrm{rot}}$ | 3 by 3 | `Gamma_r_rot` |
+| $\widehat\Theta_{\mathrm{rot}}$ | 12 by 3 | `Gamma_Theta_rot` |
+
+The gains are the same matrices used by the existing adaptive laws and FS-028 projectors. For $\Gamma=\gamma I$, cancellation of $\gamma$ gives the Euclidean correction exactly in real arithmetic. This covers the shipped translational Theta gain and all three rotational gains. The unequal translational K gains now use the correct weighted normal. Passing Gamma consistently for all six also preserves the intended metric if Giri later chooses unequal gains.
+
+**Projection inequality:** Let $\|M^\star\|_F\le\sqrt{x_{\max}}$. In the active case, $\|M\|_F>\sqrt{x_{\max}}$, and
+
+$$
+\begin{aligned}
+\langle M-M^\star,\Gamma^{-1}[\operatorname{Proj}_{\Gamma}(M,Y)-Y]\rangle_F
+&=-\frac{hq}{n}\langle M-M^\star,M\rangle_F\\
+&\le0,
+\end{aligned}
+$$
+
+because $hq/n>0$ and
+
+$$
+\langle M-M^\star,M\rangle_F
+\ge\|M\|_F\bigl(\|M\|_F-\|M^\star\|_F\bigr)>0.
+$$
+
+In the inactive case the correction is zero. The normal component satisfies $\langle M,\operatorname{Proj}_{\Gamma}(M,Y)\rangle_F=(1-h)q$ when active; at the outer boundary $h=1$ it is zero. These identities establish the continuous row-metric operator property. They do not establish physical matching, containment of unknown ideal gains in the chosen sets, the full uncertain-inertia energy with possible output-column coupling, or sampled closed-loop stability; those remain under FS-032 and the existing cascade qualifications.
+
+**Counterexamples corrected:** With the shipped gains, the recorded first-column examples give:
+
+| Matrix | Euclidean projection contribution | Weighted projection contribution |
+|---|---:|---:|
+| Translational Kx | +0.001596032638246 | -0.002318808325549 |
+| Translational Kr | +0.3688612077781 | -0.2301174022139 |
+
+Both ideal matrix norms are 0.149, inside the inner radius 0.15. The values compare the projection correction with the same unprojected derivative. They are not total Lyapunov derivatives or flight results.
+
+**Interaction with FS-028 and comments for Giri:** The continuous operator acts before integration. The unchanged FS-028 Gamma-inverse projection contains completed steps afterward; continuous tangency alone does not ensure finite-step containment. Both use the same positive gains and configured whole-matrix bounds. Existing startup validation checks those metrics when projection is enabled. No additional runtime validator, parameter set, state or CSV field is introduced. Source comments identify the metric, explain why Gamma is not applied twice to the derivative, and record scalar-gain equivalence. Existing completed-step buffer comments and combined activity flags remain intact.
+
+**Verification:** The dedicated harness passed **265,821 checks with projection enabled** and **108,005 with it disabled**. It compiled the actual six continuous call blocks, startup projector initialization, parameter reader, member definitions and shared projection operators. Four thousand trials across all six bindings used configured, scalar, unequal-diagonal and full SPD metrics, with zero/inner/shell/outer estimates, inward/outward/tangential derivatives and nonzero admissible ideal matrices. There were **7,812 active randomized matrices**. Checks cover weighted nonpositivity, the correct normal and gain binding, boundary normal rates, byte-preserved inactive derivatives, flags and equivalence of every shipped scalar-gain path. The largest normalized weighted-normal residual was $3.67\times10^{-15}$.
+
+Ten thousand synthetic coefficient-update cycles per mode combine the actual continuous blocks with the unchanged completed-step projectors at 0.01 s. The enabled run exercised **42,769 completed-step corrections** while checking both weighted operator properties and parameter containment. The disabled run preserves the candidate derivatives/updates and performs neither correction. Both modes compile with `-Wall -Wextra -Werror -pedantic` and undefined-behavior sanitization; Eigen allocation is disabled during runtime checks. The regressor harness was rebuilt and again passed **44,162 checks**, including 654 active projection cases and 259 CSV fields.
+
+These are extracted-production operator/binding and synthetic parameter-update tests. They do not execute full force/torque dynamics, the production Boost integration driver, ROS or PX4. The prior FS-028 buffer/integration evidence remains applicable because its initialization, mapping and completed-step code are byte-identical. A token comparison confirms that six positive-Gamma arguments and comments are the only production differences. The complete gain JSON is byte-identical to `df64c1f`; all other source/configuration files are unchanged.
+
+**Cost and remaining acceptance:** An active correction adds one fixed-size Gamma-times-estimate product and associated inner products; there is no new inverse, factorization, allocation, search or dependency in this continuous path. The same projection flag and 100 Hz period apply. Giri should review the six metric bindings, run `colcon build --packages-select acsl_flight`, measure target timing and perform the relevant SIL/HIL/flight acceptance. Those production checks remain unperformed; this environment has no colcon. The QRBP requirement introduces no attitude restriction, and this correction adds none. Other controllers retain their own WNG-003 status. No push or message to Giri was performed.
+
+### Implemented WNG-003 source diff relative to df64c1f
+
+This zero-context display omits trailing whitespace. Use the latest cumulative bundle/patch for application.
+
+```diff
+diff --git a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+index ceaa62b..d49e3f5 100644
+--- a/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
++++ b/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
+@@ -431 +431,3 @@ void mrac_omega::compute_translational_control_in_I()
+-	// Projection operator - Ball
++	// Whole-matrix ball projection in the Gamma-inverse adaptive metric.
++	// Each derivative already includes Gamma; the positive gain below weights the
++	// projection normal without multiplying the adaptive derivative by Gamma again.
+@@ -441 +443,2 @@ void mrac_omega::compute_translational_control_in_I()
+-															 cip.projection_epsilon_x_translational);
++															 cip.projection_epsilon_x_translational,
++															 cip.Gamma_x_tran);
+@@ -451 +454,2 @@ void mrac_omega::compute_translational_control_in_I()
+-															 cip.projection_epsilon_r_translational);
++															 cip.projection_epsilon_r_translational,
++															 cip.Gamma_r_tran);
+@@ -461 +465,2 @@ void mrac_omega::compute_translational_control_in_I()
+-															 cip.projection_epsilon_Theta_translational);
++															 cip.projection_epsilon_Theta_translational,
++															 cip.Gamma_Theta_tran);
+@@ -583 +588,2 @@ void mrac_omega::compute_rotational_control()
+-	// Projection operator - Ball
++	// Match the continuous projection metric to each adaptive law's row gain.
++	// For scalar Gamma this is the Euclidean correction; the whole-matrix ball is retained.
+@@ -593 +599,2 @@ void mrac_omega::compute_rotational_control()
+-															 cip.projection_epsilon_x_rotational);
++															 cip.projection_epsilon_x_rotational,
++															 cip.Gamma_x_rot);
+@@ -603 +610,2 @@ void mrac_omega::compute_rotational_control()
+-															 cip.projection_epsilon_r_rotational);
++															 cip.projection_epsilon_r_rotational,
++															 cip.Gamma_r_rot);
+@@ -613 +621,2 @@ void mrac_omega::compute_rotational_control()
+-															 cip.projection_epsilon_Theta_rotational);
++															 cip.projection_epsilon_Theta_rotational,
++															 cip.Gamma_Theta_rot);
+```
+
+### Reproduce the QRBP WNG-003 checks
+
+Save this block as `check_wng003_qrbp.py` outside the repository and run `python check_wng003_qrbp.py /absolute/path/to/patched/checkout`. The checkout needs its existing Eigen/JSON dependencies and a C++17 compiler. An optional second argument selects another existing `src/acsl_flight/include/utils` dependency directory. The script builds enabled/disabled host fixtures beside itself; no repository files are modified. Its synthetic parameter cycles are not a full vehicle simulation.
+
+```python
+from pathlib import Path
+import re, subprocess, sys
+root=Path(sys.argv[1]).resolve();out=Path(__file__).resolve().parent/'wng003_qrbp_validation';out.mkdir(exist_ok=True)
+inc=root/'src/acsl_flight/include';rel=Path('control/platforms/qrbp/control_algorithms/MRAC_OMEGA')
+source=(root/'src/acsl_flight/src'/rel/'MRAC_OMEGA.cpp').read_text()
+def fn(s,token):
+ i=s.index(token);b=s.index('{',i)+1;depth=1
+ while depth:depth+=(s[b]=='{')-(s[b]=='}');b+=1
+ return s[i:b]
+helper=(inc/'utils/flightstack_helpers/helper_functions.hpp').read_text()
+helper=fn(helper,'template<typename Scalar, int Rows, int Cols>\n    inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix')
+aero=(inc/'control/platforms/qrbp/aerodynamics/aero_qrbp.hpp').read_text()
+types='namespace _qrbp_ {\n'+'\n'.join(fn(aero,'struct '+n)+';' for n in ['AeroStates','AeroCoeff','AeroDynamicMembers'])+'\n}\n'
+members=re.sub(r'#include "(?:qrbp|aero_qrbp)\.hpp"[^\n]*','',(inc/rel/'MRAC_OMEGA_members.hpp').read_text())
+methods=fn(source,'void mrac_omega::read_params(').replace('mrac_omega::','Harness::')
+for name,entry in [('continuous_tran','compute_translational_control_in_I'),('continuous_rot','compute_rotational_control'),('initialize_projection','init')]:
+ body=fn(fn(source,'void mrac_omega::'+entry+'('),'if constexpr (_config_param_::USE_PROJECTION_OPERATOR)')
+ methods+='\nvoid Harness::'+name+'(){\n'+body+'\n}\n'
+(out/'boost').mkdir(exist_ok=True)
+(out/'boost/array.hpp').write_text('#pragma once\n#include <array>\nnamespace boost {template<class T,std::size_t N>using array=std::array<T,N>;}\n')
+code=r'''
+#define EIGEN_RUNTIME_NO_MALLOC
+#define EIGEN_INITIALIZE_MATRICES_BY_ZERO
+#include <Eigen/Dense>
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <iostream>
+#include <iomanip>
+#include <cstring>
+#include <cstdlib>
+#include <type_traits>
+#include <stdexcept>
+#include "projection_operator.hpp"
+namespace _config_param_ {constexpr bool USE_PROJECTION_OPERATOR=PROJECTION_ENABLED;}
+using namespace Eigen;
+'''+helper+'\n'+types+members+r'''
+using namespace _qrbp_::_mrac_omega_;
+struct Harness {
+ controller_internal_paramters cip{};controller_internal_members cim{};controller_integrated_state_members csm{};
+ void read_params(const std::string&);void continuous_tran();void continuous_rot();void initialize_projection();
+ void continuous(){continuous_tran();continuous_rot();}
+};
+'''+methods+r'''
+int checks=0,active=0,step_active=0;double worst_normal=0;
+void check(bool ok,const char* message){++checks;if(!ok)throw std::runtime_error(message);}
+template<class A,class B>bool near(const A&a,const B&b){return (a-b).norm()<2e-11*(1+a.norm()+b.norm());}
+template<class F>void each(Harness& h,F&& f){
+#define BLOCK(M,G,S,FLAG,DOT,P,O) f(h.csm.M,h.cip.G,h.cip.projection_x_max_##S,h.cip.projection_epsilon_##S,h.cim.FLAG,h.cim.DOT,h.cip.P,O);
+ BLOCK(K_hat_x_tran,Gamma_x_tran,x_translational,proj_op_activated_K_hat_x_translational,K_hat_x_tran_dot,discrete_projection_x_tran,0)
+ BLOCK(K_hat_r_tran,Gamma_r_tran,r_translational,proj_op_activated_K_hat_r_translational,K_hat_r_tran_dot,discrete_projection_r_tran,18)
+ BLOCK(Theta_hat_tran,Gamma_Theta_tran,Theta_translational,proj_op_activated_Theta_hat_translational,Theta_hat_tran_dot,discrete_projection_Theta_tran,27)
+ BLOCK(K_hat_x_rot,Gamma_x_rot,x_rotational,proj_op_activated_K_hat_x_rotational,K_hat_x_rot_dot,discrete_projection_x_rot,63)
+ BLOCK(K_hat_r_rot,Gamma_r_rot,r_rotational,proj_op_activated_K_hat_r_rotational,K_hat_r_rot_dot,discrete_projection_r_rot,72)
+ BLOCK(Theta_hat_rot,Gamma_Theta_rot,Theta_rotational,proj_op_activated_Theta_hat_rotational,Theta_hat_rot_dot,discrete_projection_Theta_rot,81)
+#undef BLOCK
+}
+using Packed=Matrix<double,117,1>;
+Packed derivatives(Harness& h){Packed p;each(h,[&](auto&,auto&,double,double,bool&,auto& d,auto&,int offset){std::copy(d.data(),d.data()+d.size(),p.data()+offset);});return p;}
+template<class X,class G,class V>void counterexample(Harness& h,X& x,const G& gamma,V& d,int i,int j,const char* label){
+ x.setZero();x(i,0)=.12;x(j,0)=.12;d=x;
+ const auto solver=gamma.llt();typename X::PlainObject ideal=solver.solve(x);ideal*=.149/ideal.norm();
+ const auto old=_projection_operator_::_ball_::projectionMatrix(x,d,.0225,.04);
+ const double before=(x-ideal).cwiseProduct(solver.solve(old.projected_matrix-d)).sum();
+ check(before>0,"recorded unweighted counterexample");const typename X::PlainObject raw=d;h.continuous();
+ const double after=(x-ideal).cwiseProduct(solver.solve(d-raw)).sum();
+ if constexpr(PROJECTION_ENABLED)check(after<=0,"weighted counterexample corrected");
+ else check(d==raw,"disabled counterexample unchanged");
+ std::cout<<label<<": old contribution "<<before<<", corrected contribution "<<after<<"\n";
+}
+int main(int argc,char**argv){
+ if(argc!=2)return 2;
+ Harness h;h.read_params(argv[1]);h.initialize_projection();const auto shipped=h.cip;
+ std::cout<<std::setprecision(13);std::srand(312101);
+ Eigen::internal::set_is_malloc_allowed(false);
+ counterexample(h,h.csm.K_hat_x_tran,h.cip.Gamma_x_tran,h.cim.K_hat_x_tran_dot,1,5,"Kx");
+ counterexample(h,h.csm.K_hat_r_tran,h.cip.Gamma_r_tran,h.cim.K_hat_r_tran_dot,1,2,"Kr");
+ Eigen::internal::set_is_malloc_allowed(true);
+ // Exercise configured, scalar, diagonal unequal and full SPD row metrics on all six bindings.
+ for(int trial=0;trial<4000;++trial){
+  h.cip=shipped;
+  each(h,[&](auto& x,auto& gamma,double& a,double& eps,bool& flag,auto& d,auto&,int offset){
+   using G=std::decay_t<decltype(gamma)>;
+   if(trial%4==1)gamma=(.03+.001*offset)*G::Identity();
+   if(trial%4==2){gamma.setZero();for(int k=0;k<gamma.rows();++k)gamma(k,k)=.02+.04*(k+1);}
+   if(trial%4==3){const G seed=G::Random();gamma=seed*seed.transpose()+.2*G::Identity();}
+   const double inner=.12+.0002*offset,outer=inner+.1;a=inner*inner;eps=outer*outer-a;
+   x.setRandom();const int mode=(trial/4)%7;
+   const double radius=mode==0?0:(mode==1?.5*inner:(mode==2?inner:(mode==3?.5*(inner+outer):outer)));
+   x*=radius/x.norm();d.setRandom();d=(gamma*d).eval();
+   if(mode==4){if(x.cwiseProduct(d).sum()>0)d=-d;}
+   else if(x.cwiseProduct(d).sum()<0)d=-d;
+   if(mode==6){x.setZero();x(0,0)=outer;d.setZero();d(1,0)=1.;}
+   flag=trial%2==0;
+  });
+  const Packed raw=derivatives(h);Eigen::internal::set_is_malloc_allowed(false);h.continuous();
+  each(h,[&](auto& x,auto& gamma,double a,double eps,bool& flag,auto& d,auto&,int offset){
+   using M=std::decay_t<decltype(x)>;const M v=Map<const M>(raw.data()+offset);
+   const double q=x.cwiseProduct(v).sum(),shell=(x.squaredNorm()-a)/eps;
+   const bool expected=shell>0&&q>0;
+   if constexpr(PROJECTION_ENABLED){
+    check(flag==expected,"activation follows the matching whole-matrix set");active+=flag;
+    const auto solver=gamma.llt();const M correction=d-v;
+    M ideal=M::Random();ideal*=.99*std::sqrt(a)/ideal.norm();
+    const double contribution=(x-ideal).cwiseProduct(solver.solve(correction)).sum();
+    check(contribution<=2e-11*(1+correction.norm()),"weighted nonpositivity for nonzero ideal matrix");
+    if(!flag)check(std::memcmp(d.data(),v.data(),sizeof(double)*d.size())==0,"inactive derivative unchanged bitwise");
+    else {
+     const double alpha=shell*q/x.cwiseProduct(gamma*x).sum();
+     const double residual=(solver.solve(correction)+alpha*x).norm()/(1+correction.norm());
+     worst_normal=std::max(worst_normal,residual);check(residual<2e-11,"correction uses the correct positive row metric once");
+     check(std::abs(x.cwiseProduct(d).sum()-(1-shell)*q)<2e-10*(1+std::abs(q)),"outward derivative reduced consistently");
+    }
+    if(trial%4==1){auto unweighted=_projection_operator_::_ball_::projectionMatrix(x,v,a,eps);
+     check(near(d,unweighted.projected_matrix),"scalar metric agrees with Euclidean projection");}
+   }else{
+    check(std::memcmp(d.data(),v.data(),sizeof(double)*d.size())==0,"disabled derivative unchanged");
+    check(flag==(trial%2==0),"disabled flags unchanged");
+   }
+  });
+  Eigen::internal::set_is_malloc_allowed(true);
+ }
+ // Check scalar equivalence for every shipped scalar-gain path at an active boundary.
+ h.cip=shipped;
+ each(h,[&](auto& x,auto&,double,double,bool&,auto& d,auto&,int){x.setRandom();x*=.2/x.norm();d=x;});
+ Packed raw=derivatives(h);h.continuous();
+ each(h,[&](auto& x,auto& gamma,double a,double eps,bool&,auto& d,auto&,int){
+  using G=std::decay_t<decltype(gamma)>;
+  if(gamma.isApprox(gamma(0,0)*G::Identity())){
+   const auto old=_projection_operator_::_ball_::projectionMatrix(x,x,a,eps);
+   if constexpr(PROJECTION_ENABLED)check(near(d,old.projected_matrix),"shipped scalar path equivalent");
+  }
+ });
+ // Compose the actual continuous blocks with the unchanged completed-step projectors.
+ h.cip=shipped;h.initialize_projection();each(h,[&](auto& x,auto&,double,double,bool&,auto&,auto&,int){x.setZero();});
+ Eigen::internal::set_is_malloc_allowed(false);
+ for(int k=0;k<10000;++k){
+  each(h,[&](auto&,auto& gamma,double,double,bool&,auto& d,auto&,int){d.setRandom();d=(500*gamma*d).eval();});
+  raw=derivatives(h);h.continuous();
+  each(h,[&](auto& x,auto& gamma,double a,double eps,bool& flag,auto& d,auto& projection,int offset){
+   using M=std::decay_t<decltype(x)>;const M v=Map<const M>(raw.data()+offset);
+   M ideal=M::Random();ideal*=.99*std::sqrt(a)/ideal.norm();const auto solver=gamma.llt();
+   if constexpr(PROJECTION_ENABLED)check((x-ideal).cwiseProduct(solver.solve(d-v)).sum()<=2e-10*(1+d.norm()+v.norm()),"repeated continuous weighted property");
+   const M candidate=x+.01*d;x=candidate;
+   if constexpr(PROJECTION_ENABLED){const bool corrected=projection.project(x);step_active+=corrected;flag=corrected||flag;
+    check(x.squaredNorm()<=a+eps,"combined update containment");
+    const M before=candidate-ideal,after=x-ideal,difference=candidate-x;
+    check(after.cwiseProduct(solver.solve(after)).sum()<=before.cwiseProduct(solver.solve(before)).sum()-difference.cwiseProduct(solver.solve(difference)).sum()+2e-10*(1+candidate.squaredNorm()),"completed-step weighted property retained");
+   }else check(x==candidate,"disabled held update retained");
+  });
+ }
+ Eigen::internal::set_is_malloc_allowed(true);
+ check(!PROJECTION_ENABLED||(active>0&&step_active>0),"both projection paths exercised");
+ std::cout<<"PASS enabled="<<PROJECTION_ENABLED<<": "<<checks<<" checks, "<<active<<" randomized active matrices, "<<step_active<<" completed-step corrections, max weighted-normal residual "<<worst_normal<<"\n";
+}
+'''
+(out/'check.cpp').write_text(code)
+deps=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else inc/'utils'
+for enabled in [1,0]:
+ binary=out/('check_enabled' if enabled else 'check_disabled')
+ subprocess.run(['g++','-std=c++17','-O1','-g0','-Wall','-Wextra','-Werror','-pedantic','-fsanitize=undefined','-fno-sanitize-recover=all','-DPROJECTION_ENABLED='+str(enabled),'-isystem',str(deps/'eigen'),'-isystem',str(deps/'json/single_include'),'-I'+str(out),'-I'+str(inc/'utils/flightstack_helpers'),'-I'+str(inc/'utils/adaptive_laws/operators'),str(out/'check.cpp'),'-o',str(binary)],check=True)
+ subprocess.run([str(binary),str(root/'src/acsl_flight/params/control_algorithms/qrbp/MRAC_OMEGA/gains_MRAC_OMEGA.json')],check=True)
 ```

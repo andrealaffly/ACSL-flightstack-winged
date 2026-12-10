@@ -428,7 +428,9 @@ void mrac_omega::compute_translational_control_in_I()
 																									 cip.sigma_Theta_translational,
 																									 csm.Theta_hat_tran);
 
-	// Projection operator - Ball
+	// Whole-matrix ball projection in the Gamma-inverse adaptive metric.
+	// Each derivative already includes Gamma; the positive gain below weights the
+	// projection normal without multiplying the adaptive derivative by Gamma again.
 	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
 	{
 		using namespace _projection_operator_;
@@ -438,7 +440,8 @@ void mrac_omega::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.K_hat_x_tran, 
 															 cim.K_hat_x_tran_dot,
 															 cip.projection_x_max_x_translational,
-															 cip.projection_epsilon_x_translational);
+															 cip.projection_epsilon_x_translational,
+															 cip.Gamma_x_tran);
 
 		cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
 		cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -448,7 +451,8 @@ void mrac_omega::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.K_hat_r_tran,
 															 cim.K_hat_r_tran_dot,
 															 cip.projection_x_max_r_translational,
-															 cip.projection_epsilon_r_translational);
+															 cip.projection_epsilon_r_translational,
+															 cip.Gamma_r_tran);
 
 		cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
 		cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -458,7 +462,8 @@ void mrac_omega::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.Theta_hat_tran,
 															 cim.Theta_hat_tran_dot,
 															 cip.projection_x_max_Theta_translational,
-															 cip.projection_epsilon_Theta_translational);
+															 cip.projection_epsilon_Theta_translational,
+															 cip.Gamma_Theta_tran);
 
 		cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
 		cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -580,7 +585,8 @@ void mrac_omega::compute_rotational_control()
 																									cip.sigma_Theta_rotational,
 																									csm.Theta_hat_rot);	
 
-	// Projection operator - Ball
+	// Match the continuous projection metric to each adaptive law's row gain.
+	// For scalar Gamma this is the Euclidean correction; the whole-matrix ball is retained.
 	if constexpr (_config_param_::USE_PROJECTION_OPERATOR)
 	{
 		using namespace _projection_operator_;
@@ -590,7 +596,8 @@ void mrac_omega::compute_rotational_control()
 			_ball_::projectionMatrix(csm.K_hat_x_rot,
 															 cim.K_hat_x_rot_dot,
 															 cip.projection_x_max_x_rotational,
-															 cip.projection_epsilon_x_rotational);
+															 cip.projection_epsilon_x_rotational,
+															 cip.Gamma_x_rot);
 
 		cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
 		cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
@@ -600,7 +607,8 @@ void mrac_omega::compute_rotational_control()
 			_ball_::projectionMatrix(csm.K_hat_r_rot,
 															 cim.K_hat_r_rot_dot,
 															 cip.projection_x_max_r_rotational,
-															 cip.projection_epsilon_r_rotational);
+															 cip.projection_epsilon_r_rotational,
+															 cip.Gamma_r_rot);
 						
 		cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
 		cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
@@ -610,7 +618,8 @@ void mrac_omega::compute_rotational_control()
 			_ball_::projectionMatrix(csm.Theta_hat_rot,
 															 cim.Theta_hat_rot_dot,
 															 cip.projection_x_max_Theta_rotational,
-															 cip.projection_epsilon_Theta_rotational);
+															 cip.projection_epsilon_Theta_rotational,
+															 cip.Gamma_Theta_rot);
 
 		cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
 		cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;
