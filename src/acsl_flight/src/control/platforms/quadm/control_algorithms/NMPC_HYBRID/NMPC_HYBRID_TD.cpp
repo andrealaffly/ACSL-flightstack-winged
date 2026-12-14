@@ -321,23 +321,23 @@ void nmpc_hybrid::init(){
 
 // Update function for the controller
 //   - Called by the simulator before run() with the latest measured state.
-void nmpc_hybrid::update(double time,
-                         double x,
-                         double y,
-                         double z,
-                         double vx,
-                         double vy,
-                         double vz,
-                         double q0,
-                         double q1,
-                         double q2,
-                         double q3,
-                         double roll,
-                         double pitch,
-                         double yaw,
-                         double w_x,
-                         double w_y,
-                         double w_z)
+void nmpc_hybrid::update([[maybe_unused]] double time,
+                         [[maybe_unused]] double x,
+                         [[maybe_unused]] double y,
+                         [[maybe_unused]] double z,
+                         [[maybe_unused]] double vx,
+                         [[maybe_unused]] double vy,
+                         [[maybe_unused]] double vz,
+                         [[maybe_unused]] double q0,
+                         [[maybe_unused]] double q1,
+                         [[maybe_unused]] double q2,
+                         [[maybe_unused]] double q3,
+                         [[maybe_unused]] double roll,
+                         [[maybe_unused]] double pitch,
+                         [[maybe_unused]] double yaw,
+                         [[maybe_unused]] double w_x,
+                         [[maybe_unused]] double w_y,
+                         [[maybe_unused]] double w_z)
 {
     // 1. Assign all the states ----------------------------------------------------
     cim.t = time;
@@ -406,7 +406,7 @@ void nmpc_hybrid::assign_from_rk4()
 }
 
 // Model function for integration
-void nmpc_hybrid::model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, double t)
+void nmpc_hybrid::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, [[maybe_unused]] const double t)
 {
     // Running position in the rk4 array (must follow the same order as assign_from_rk4())
     int index = 0;
@@ -1075,9 +1075,9 @@ void nmpc_hybrid::compute_inner_reference_horizon()
     {
         // Filtered force and heading at t_j
         Eigen::Vector3d mu_filtered;
-        mu_filtered << cip.C_filter_mu_lowpass * x_filter,
-                       cip.C_filter_mu_lowpass * y_filter,
-                       cip.C_filter_mu_lowpass * z_filter;
+        mu_filtered << (cip.C_filter_mu_lowpass * x_filter).value(),
+                       (cip.C_filter_mu_lowpass * y_filter).value(),
+                       (cip.C_filter_mu_lowpass * z_filter).value();
         const double psi_j = cim.psi_user + cim.psi_dot_user * j * dt;
 
         inm.X_ref[j].R = compute_R_d_from_force(mu_filtered, psi_j);

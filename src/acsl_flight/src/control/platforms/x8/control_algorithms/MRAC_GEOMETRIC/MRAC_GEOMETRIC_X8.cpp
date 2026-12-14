@@ -221,23 +221,23 @@ void mrac_geometric::init() {
 }
 
 // Function to update all the states
-void mrac_geometric::update(double time,
-                            double x,
-                            double y,
-                            double z,
-                            double vx,
-                            double vy,
-                            double vz,
-                            double q0,
-                            double q1,
-                            double q2,
-                            double q3,
-                            double roll,
-                            double pitch,
-                            double yaw,
-                            double w_x,
-                            double w_y,
-                            double w_z)
+void mrac_geometric::update([[maybe_unused]] double time,
+                            [[maybe_unused]] double x,
+                            [[maybe_unused]] double y,
+                            [[maybe_unused]] double z,
+                            [[maybe_unused]] double vx,
+                            [[maybe_unused]] double vy,
+                            [[maybe_unused]] double vz,
+                            [[maybe_unused]] double q0,
+                            [[maybe_unused]] double q1,
+                            [[maybe_unused]] double q2,
+                            [[maybe_unused]] double q3,
+                            [[maybe_unused]] double roll,
+                            [[maybe_unused]] double pitch,
+                            [[maybe_unused]] double yaw,
+                            [[maybe_unused]] double w_x,
+                            [[maybe_unused]] double w_y,
+                            [[maybe_unused]] double w_z)
 {
 
   // 1. Assign all the states ----------------------------------------------------
