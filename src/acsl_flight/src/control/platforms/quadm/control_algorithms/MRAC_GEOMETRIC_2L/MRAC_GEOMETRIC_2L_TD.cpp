@@ -476,7 +476,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_x_tran, 
                               cim.K_hat_x_tran_dot,
                               cip.projection_x_max_x_translational,
-                              cip.projection_epsilon_x_translational);
+                              cip.projection_epsilon_x_translational,
+                              cip.Gamma_x_tran);
 
   cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
   cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -486,7 +487,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_r_tran,
                               cim.K_hat_r_tran_dot,
                               cip.projection_x_max_r_translational,
-                              cip.projection_epsilon_r_translational);
+                              cip.projection_epsilon_r_translational,
+                              cip.Gamma_r_tran);
 
   cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
   cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -496,7 +498,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.Theta_hat_tran,
                               cim.Theta_hat_tran_dot,
                               cip.projection_x_max_Theta_translational,
-                              cip.projection_epsilon_Theta_translational);
+                              cip.projection_epsilon_Theta_translational,
+                              cip.Gamma_Theta_tran);
 
   cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
   cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -506,7 +509,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_g_tran,
                               cim.K_hat_g_tran_dot,
                               cip.projection_x_max_g_translational,
-                              cip.projection_epsilon_g_translational);
+                              cip.projection_epsilon_g_translational,
+                              cip.Gamma_g_tran);
 
   cim.K_hat_g_tran_dot = proj_op_output_K_hat_g_translational.projected_matrix;
   cim.proj_op_activated_K_hat_g_translational = proj_op_output_K_hat_g_translational.projection_operator_activated;
@@ -702,7 +706,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.K_hat_x_rot,
                               cim.K_hat_x_rot_dot,
                               cip.projection_x_max_x_rotational,
-                              cip.projection_epsilon_x_rotational);
+                              cip.projection_epsilon_x_rotational,
+                              cip.Gamma_x_rot);
 
   cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
   cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
@@ -712,7 +717,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.K_hat_r_rot,
                               cim.K_hat_r_rot_dot,
                               cip.projection_x_max_r_rotational,
-                              cip.projection_epsilon_r_rotational);
+                              cip.projection_epsilon_r_rotational,
+                              cip.Gamma_r_rot);
                               
   cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
   cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
@@ -722,7 +728,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.Theta_hat_rot,
                               cim.Theta_hat_rot_dot,
                               cip.projection_x_max_Theta_rotational,
-                              cip.projection_epsilon_Theta_rotational);
+                              cip.projection_epsilon_Theta_rotational,
+                              cip.Gamma_Theta_rot);
 
   cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
   cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;

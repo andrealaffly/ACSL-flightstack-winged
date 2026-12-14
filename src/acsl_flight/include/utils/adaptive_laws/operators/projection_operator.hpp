@@ -183,42 +183,38 @@ inline VectorProjectionOutput<N> projectionVector(const Eigen::Matrix<double, N,
 }
 
 /*
-  Function to apply projectionVector to a matrix by reshaping it into a vector.
-*/ 
-template <typename Derived1, typename Derived2>
+  Ball projection of the adaptive gain derivative matrix_d = Gamma * (...), where Gamma is the positive definite
+  adaptive rate that multiplies the update. The correction is taken along Gamma * gradient(h), which keeps the
+  estimate inside the outer ball and is consistent with the Gamma-inverse weighted Lyapunov function.
+  For Gamma = c * I this is the Euclidean ball projection.
+*/
+template <typename Derived1, typename Derived2, typename Derived3>
 inline MatrixProjectionOutput<Derived1> projectionMatrix(
   const Eigen::MatrixBase<Derived1>& matrix,
   const Eigen::MatrixBase<Derived2>& matrix_d,
-  const double x_max, const double epsilon)
+  const double x_max, const double epsilon,
+  const Eigen::MatrixBase<Derived3>& Gamma)
 {
-  // Use Eigen::internal::traits to get uniform access to row/col dimensions
-  // Two template types are used because the first input is a Eigen::Map while the
-  // second input is a regular Eigen::Matrix.
-  constexpr int Rows1 = Eigen::internal::traits<Derived1>::RowsAtCompileTime;
-  constexpr int Cols1 = Eigen::internal::traits<Derived1>::ColsAtCompileTime;
-  constexpr int Rows2 = Eigen::internal::traits<Derived2>::RowsAtCompileTime;
-  constexpr int Cols2 = Eigen::internal::traits<Derived2>::ColsAtCompileTime;
+  static_assert(Derived1::RowsAtCompileTime == Derived2::RowsAtCompileTime &&
+                Derived1::ColsAtCompileTime == Derived2::ColsAtCompileTime,
+                "The matrices must have the same dimensions.");
 
-  // Ensure the dimensions of both matrices are the same
-  static_assert(Rows1 == Rows2 && Cols1 == Cols2, "The matrices must have the same dimensions.");
+  MatrixProjectionOutput<Derived1> output{matrix_d, false};
 
-  // Total number of elements in the matrix
-  constexpr int TotalElements = Rows1 * Cols1;
+  // h = (||matrix||^2 - x_max) / epsilon; its gradient is 2 * matrix / epsilon, and the 2 / epsilon cancels below
+  const double h_function = (matrix.squaredNorm() - x_max) / epsilon;
+  const double outward_rate = matrix.cwiseProduct(matrix_d).sum();
 
-  // Reshape the matrix into a column vector (row-major order)
-  Eigen::Map<const Eigen::Matrix<typename Derived1::Scalar, TotalElements, 1>>
-    reshaped_matrix(matrix.derived().data());
-  Eigen::Map<const Eigen::Matrix<typename Derived2::Scalar, TotalElements, 1>>
-    reshaped_matrix_d(matrix_d.derived().data());
+  if (h_function > 0.0 && outward_rate > 0.0)
+  {
+    const Eigen::Matrix<double, Derived1::RowsAtCompileTime, Derived1::ColsAtCompileTime> weighted_normal =
+      Gamma * matrix;
+    output.projected_matrix = matrix_d
+      - h_function * weighted_normal * outward_rate / matrix.cwiseProduct(weighted_normal).sum();
+    output.projection_operator_activated = true;
+  }
 
-  // Apply the projectionVector on the reshaped vector
-  VectorProjectionOutput<TotalElements> vector_projection_output = 
-    projectionVector<TotalElements>(reshaped_matrix, reshaped_matrix_d, x_max, epsilon);
-
-  // Reshape the projected vector back into a matrix of the same size
-  Eigen::Map<Eigen::Matrix<double, Rows1, Cols1>> projected_matrix(vector_projection_output.projected_vector.data());
-
-  return {projected_matrix, vector_projection_output.projection_operator_activated};
+  return output;
 }
 } // namespace _ball_
 
@@ -349,6 +345,8 @@ namespace _column_ball_
       H_j(theta_j) = (theta_j^T theta_j - x_max) / epsilon.
 
   mu_step(y) is one only outside B_mu(0), as in Eq. (27).
+  Gamma is the positive definite adaptive rate that multiplies the update; each column correction is taken along
+  Gamma * gradient(H_j), as in _ball_::projectionMatrix.
 */
 template <typename Derived1, typename Derived2, typename Derived3>
 inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
@@ -357,7 +355,8 @@ inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
   const Eigen::MatrixBase<Derived3>& y,
   const double mu,
   const double x_max,
-  const double epsilon)
+  const double epsilon,
+  const Eigen::Matrix<double, Derived1::RowsAtCompileTime, Derived1::RowsAtCompileTime>& Gamma)
 {
   constexpr int Rows1 = Eigen::internal::traits<Derived1>::RowsAtCompileTime;
   constexpr int Cols1 = Eigen::internal::traits<Derived1>::ColsAtCompileTime;
@@ -390,9 +389,9 @@ inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
     const double outward_rate = (gradient * theta_d_j)(0, 0);
 
     if (convex_output.h_function > 0.0 && outward_rate > 0.0) {
-      const double gradient_norm_squared = gradient.squaredNorm();
+      const Eigen::Matrix<double, Rows1, 1> weighted_normal = Gamma * gradient.transpose();
       output.projected_matrix.col(j) = theta_d_j
-        - convex_output.h_function * gradient.transpose() * outward_rate / gradient_norm_squared;
+        - convex_output.h_function * weighted_normal * outward_rate / (gradient * weighted_normal)(0, 0);
       output.projection_operator_activated = true;
     }
   }
