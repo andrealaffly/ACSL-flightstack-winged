@@ -44,7 +44,6 @@
 #define PROJECTION_OPERATOR_HPP
 
 #include <Eigen/Dense>
-#include <stdexcept>
 
 /**
  * For reference: A. L'Afflitto, "Notes on Adaptive Control and Estimation", Springer, Sec. 3.5. or
@@ -366,13 +365,6 @@ inline MatrixProjectionOutput<Derived1> projectionMatrixColumnsBall(
   static_assert(Rows1 == Rows2 && Cols1 == Cols2,
                 "The estimate and unprojected update must have the same dimensions.");
   static_assert(Derived3::ColsAtCompileTime == 1, "The projection gate must be a column vector.");
-
-  if (mu < 0.0) {
-    throw std::invalid_argument("The robust projection radius mu must be nonnegative.");
-  }
-  if (x_max < 0.0 || epsilon <= 0.0) {
-    throw std::invalid_argument("The ball projection requires x_max >= 0 and epsilon > 0.");
-  }
 
   MatrixProjectionOutput<Derived1> output{matrix_d, false};
   const bool mu_step = y.norm() > mu;

@@ -126,6 +126,7 @@ class backstepping_geometric: public controller_base
       // Implementing functions from controller_base
       void read_params(const std::string& jsonFile);
       void init();
+      void validateGains() const;
 
       // Piecewise polynomial trajectory object
       piecewise_polynomial_trajectory ud;

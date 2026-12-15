@@ -147,4 +147,23 @@ inline Eigen::Vector3d bodyRateFeedforward(const Eigen::Matrix3d& inertia,
 
 }   // namespace _attitude_commands_
 
+namespace _gain_checks_ {
+
+// True if M is symmetric positive definite: symmetric, with a Cholesky factorization
+template <typename Derived>
+inline bool isPositiveDefinite(const Eigen::MatrixBase<Derived>& M)
+{
+    return M.isApprox(M.transpose())
+        && Eigen::LLT<typename Derived::PlainObject>(M).info() == Eigen::Success;
+}
+
+// True if A is Hurwitz: every eigenvalue has a negative real part
+template <typename Derived>
+inline bool isHurwitz(const Eigen::MatrixBase<Derived>& A)
+{
+    return (Eigen::EigenSolver<typename Derived::PlainObject>(A).eigenvalues().real().array() < 0.0).all();
+}
+
+}   // namespace _gain_checks_
+
 #endif  // CONTROL_LAW_HELPERS_HPP_
