@@ -74,14 +74,19 @@ Eigen::Vector3d vee(const Eigen::Matrix3d& S)
 
 Eigen::Vector3d so3LogVee(const Eigen::Matrix3d& R)
 {
-    const double c = std::clamp(0.5 * (R.trace() - 1.0), -1.0, 1.0);
-    const double theta = std::acos(c);
-
-    if (theta < 1e-8) {
-        return vee(0.5 * (R - R.transpose()));
+    // R must be a rotation matrix. Select the principal quaternion hemisphere.
+    Eigen::Quaterniond q(R);
+    if (q.w() < 0.0) {
+        q.coeffs() *= -1.0;
     }
-
-    return (theta / (2.0 * std::sin(theta))) * vee(R - R.transpose());
+    const double vector_norm = q.vec().norm();
+    // Near identity, use the finite small-angle limit instead of dividing by the vector norm.
+    if (vector_norm < 1e-8) {
+        return (2.0 / q.w()) * q.vec();
+    }
+    // atan2 remains finite at pi; the principal axis is still nonunique at an exact half-turn.
+    const double theta = 2.0 * std::atan2(vector_norm, q.w());
+    return (theta / vector_norm) * q.vec();
 }
 
 // Inverse of the right Jacobian of SO(3). Q_dot = Q * skew(w), so d/dt Log(Q) = Jr^-1(Log(Q)) * w.
