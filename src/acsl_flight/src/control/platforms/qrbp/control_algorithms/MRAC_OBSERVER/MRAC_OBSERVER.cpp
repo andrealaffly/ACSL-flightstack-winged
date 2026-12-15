@@ -108,7 +108,7 @@ void mrac_observer::read_params(const std::string& jsonFile) {
 	cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
 	cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
 	cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
-	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
+	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 12, 12>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
 	cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
 
 	// Rotational Parameters
@@ -588,49 +588,18 @@ void mrac_observer::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_
 
 }
 
-// Function to compute the outerloop regressor vector
+// Outer-loop regressor: the aerodynamic force directions in the inertial frame, scaled by the squared airspeed.
+// The columns of R_J_I * R_W_J are the drag, side force and lift directions (R_W_J maps wind to body, R_J_I maps body
+// to inertial). Each direction enters once, scaled by sqrt(3), which gives the same adaptive rate and parameter norm as
+// the earlier regressor that repeated the nine entries three times with equal gains and zero initial estimates.
 void mrac_observer::compute_outer_loop_regressor()
 {
-    // cache the variables
-    double sph = sin(cim.eta_rot(0));
-    double cph = cos(cim.eta_rot(0));
-    double sth = sin(cim.eta_rot(1));
-    double cth = cos(cim.eta_rot(1));
-    double sps = sin(cim.eta_rot(2));
-    double cps = cos(cim.eta_rot(2));
-    double sa = sin(cim.aero.states.alpha);
-    double ca = cos(cim.aero.states.alpha);
-    double sb = sin(cim.aero.states.beta);
-    double cb = cos(cim.aero.states.beta);
-    double v_norm_sq = cim.aero.states.v_norm_sq;
+    const Matrix3d force_directions = cim.aero.states.v_norm_sq * cim.R_J_I * cim.R_W_J;
+    const double basis_scale = std::sqrt(3.0);
 
-    cim.outer_loop_regressor << -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth);
+    cim.outer_loop_regressor << basis_scale * force_directions.col(0),
+                                basis_scale * force_directions.col(1),
+                                basis_scale * force_directions.col(2);
 }
 
 // Function to compute the inner loop regressor vector

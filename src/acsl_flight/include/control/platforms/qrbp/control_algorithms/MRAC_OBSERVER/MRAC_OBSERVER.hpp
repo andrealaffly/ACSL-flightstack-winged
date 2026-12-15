@@ -70,7 +70,7 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 202
+#define NSI 148
 
 // Define the number of observer (138) and differentiator (129) states, integrated separately from the controller
 #define NSE 267
