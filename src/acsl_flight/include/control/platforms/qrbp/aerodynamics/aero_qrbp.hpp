@@ -128,6 +128,11 @@ inline double compute_cl(double angle)
 {
     using Eigen::Matrix;
 
+    // atan2 gives angles in [-pi, pi] and the fitted intervals cover [-pi, pi), so map +pi to the same direction, -pi
+    if (angle == PI) {
+        angle = -PI;
+    }
+
     static const struct {
         double min_angle;
         double max_angle;
@@ -163,6 +168,11 @@ inline double compute_cd(double angle)
 {
     using Eigen::Matrix;
 
+    // atan2 gives angles in [-pi, pi] and the fitted intervals cover [-pi, pi), so map +pi to the same direction, -pi
+    if (angle == PI) {
+        angle = -PI;
+    }
+
     static const struct {
         double min_angle;
         double max_angle;
@@ -189,6 +199,11 @@ inline double compute_cd(double angle)
 inline double compute_cm(double angle)
 {
     using Eigen::Matrix;
+
+    // atan2 gives angles in [-pi, pi] and the fitted intervals cover [-pi, pi), so map +pi to the same direction, -pi
+    if (angle == PI) {
+        angle = -PI;
+    }
 
     static const struct {
         double min_angle;
