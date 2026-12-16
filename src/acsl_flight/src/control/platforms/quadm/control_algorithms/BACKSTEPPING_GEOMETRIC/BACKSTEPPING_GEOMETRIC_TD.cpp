@@ -221,26 +221,18 @@ void backstepping_geometric::validateGains() const
 {
   using namespace _gain_checks_;
   const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
   const std::string failed = "Backstepping gain check failed:";
   bool all_passed = true;
 
-  // Translational loop. The per-axis conditions below assume diagonal gains.
-  all_passed &= FLIGHTSTACK_REQUIRE(source,
-      cip.Kp_refmod_tran.isDiagonal() && cip.Kd_refmod_tran.isDiagonal() && cip.Ki_refmod_tran.isDiagonal()
-      && cip.Kp_tran.isDiagonal() && cip.Kd_tran.isDiagonal() && cip.Ki_tran.isDiagonal(),
-      failed, "translational PID gains must be diagonal");
+  // Translational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_refmod_tran, cip.Ki_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
   all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
 
   for (int i = 0; i < 3; ++i) {
     const std::string axis = "(axis " + std::to_string(i) + ")";
     const double kp = cip.Kp_tran(i, i), kd = cip.Kd_tran(i, i), ki = cip.Ki_tran(i, i);
-    const double kp_ref = cip.Kp_refmod_tran(i, i), kd_ref = cip.Kd_refmod_tran(i, i), ki_ref = cip.Ki_refmod_tran(i, i);
-
-    // s^3 + Kd s^2 + Kp s + Ki is Hurwitz if and only if Kp, Kd, Ki > 0 and Kd * Kp > Ki (Routh-Hurwitz)
-    all_passed &= FLIGHTSTACK_REQUIRE(source, kp_ref > 0.0 && kd_ref > 0.0 && ki_ref > 0.0 && kd_ref * kp_ref > ki_ref,
-        failed, "reference model needs Kp, Kd, Ki > 0 and Kd * Kp > Ki", axis);
-    all_passed &= FLIGHTSTACK_REQUIRE(source, kp > 0.0 && kd > 0.0 && ki > 0.0 && kd * kp > ki,
-        failed, "baseline PID needs Kp, Kd, Ki > 0 and Kd * Kp > Ki", axis);
 
     // Lyapunov function with the integral state, P_a = [Ki D, Ki F, 0; Ki F, D Kd + F Kp, D; 0, D, F], where D and F
     // are the position-velocity and velocity-velocity entries of P_tran. P_a > 0, D Kp > F Ki and F Kd > D make the
@@ -250,7 +242,7 @@ void backstepping_geometric::validateGains() const
     P_a << ki * D, ki * F,          0.0,
            ki * F, D * kd + F * kp, D,
            0.0,    D,               F;
-    all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(P_a), failed, "P_a must be positive definite", axis);
+    all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(P_a), failed, "P_a must be positive definite (needs Ki > 0)", axis);
     all_passed &= FLIGHTSTACK_REQUIRE(source, D * kp > F * ki, failed, "needs D * Kp > F * Ki", axis);
     all_passed &= FLIGHTSTACK_REQUIRE(source, F * kd > D, failed, "needs F * Kd > D", axis);
   }
@@ -270,24 +262,20 @@ void backstepping_geometric::validateGains() const
   all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_translational must be positive definite");
   all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_adap), failed, "Gamma_adap must be positive definite");
 
-  // Command filters
+  // e-modification, dead zone and projection
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.robust_mu >= 0.0, failed, "robust_mu must be nonnegative");
+
+  // Command filters: the filter computes -A^-1 B
   all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_mu), failed, "A_filter_mu must be Hurwitz");
   all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_omega_d), failed, "A_filter_omega_d must be Hurwitz");
-
-  // Projection bounds and the robust projection radius
-  all_passed &= FLIGHTSTACK_REQUIRE(source,
-      cip.projection_x_max_x_translational >= 0.0 && cip.projection_epsilon_x_translational > 0.0,
-      failed, "Kx projection needs x_max >= 0 and epsilon > 0");
-  all_passed &= FLIGHTSTACK_REQUIRE(source,
-      cip.projection_x_max_r_translational >= 0.0 && cip.projection_epsilon_r_translational > 0.0,
-      failed, "Kr projection needs x_max >= 0 and epsilon > 0");
-  all_passed &= FLIGHTSTACK_REQUIRE(source,
-      cip.projection_x_max_Theta_translational >= 0.0 && cip.projection_epsilon_Theta_translational > 0.0,
-      failed, "translational Theta projection needs x_max >= 0 and epsilon > 0");
-  all_passed &= FLIGHTSTACK_REQUIRE(source,
-      cip.projection_x_max_Theta_rotational >= 0.0 && cip.projection_epsilon_Theta_rotational > 0.0,
-      failed, "rotational Theta projection needs x_max >= 0 and epsilon > 0");
-  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.robust_mu >= 0.0, failed, "robust_mu must be nonnegative");
 
   // Barrier constraint: the proof assumes a scalar metric, M = m_c * I with m_c > 0
   if (cip.use_constraint) {
@@ -298,7 +286,7 @@ void backstepping_geometric::validateGains() const
   }
 
   if (!all_passed) {
-    FLIGHTSTACK_FATAL(source, "Backstepping gains do not meet the stability conditions; see the errors above");
+    FLIGHTSTACK_FATAL(source, "Backstepping gains are invalid; see the errors above");
   }
   FLIGHTSTACK_INFO(source, "Backstepping gain checks passed");
 }

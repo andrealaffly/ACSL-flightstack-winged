@@ -49,6 +49,9 @@ mrac_geometric::mrac_geometric(flight_params* p, const std::string & controller_
 	// Reading in the paramters
 	read_params("./src/acsl_flight/params/control_algorithms/qrbp/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json");
 
+	// Check the gain conditions this controller relies on, before init() uses them
+	validateGains();
+
 	// Initial Conditions 
 	init();
 	
@@ -114,13 +117,6 @@ void mrac_geometric::read_params(const std::string& jsonFile) {
   cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);
   cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);
   cip.Ka_att = jsonToScaledMatrix<double, 3, 1>(j["ROTATIONAL"]["Ka_rotational"]);
-
-  // The attitude error function needs positive, distinct weights (four isolated equilibria)
-  if (!(cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) &&
-        cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2)))
-  {
-    FLIGHTSTACK_FATAL(MsgSource::CONTROL, "Ka_rotational must be positive and distinct. Got:", cip.Ka_att.transpose());
-  }
 
   cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
   cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
@@ -218,6 +214,66 @@ void mrac_geometric::init() {
   // Solve the continuous Lyapunov eequation to compute P_rotational
   cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
 
+}
+
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void mrac_geometric::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "QRBP MRAC_GEOMETRIC gain check failed:";
+  bool all_passed = true;
+
+  // Translational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isSecondOrderHurwitz(cip.Kp_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
+
+  // Rotational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_att), failed, "KP_rotational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kd_att), failed, "KD_rotational must be positive definite");
+  // The attitude error function needs positive, distinct weights (four isolated equilibria)
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) && cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2), failed, "Ka_rotational must be positive and distinct");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_omega_ref), failed, "KP_omega_ref must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_rot), failed, "Q_rotational must be positive definite");
+
+  // Adaptive rates
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_tran), failed, "Gamma_x_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_tran), failed, "Gamma_r_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta1_tran), failed, "Gamma_Theta1_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_rot), failed, "Gamma_x_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_rot), failed, "Gamma_r_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_rot), failed, "Gamma_Theta_rot must be positive definite");
+
+  // e-modification, dead zone and projection
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_rotational >= 0.0, failed, "sigma_x_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_rotational >= 0.0, failed, "sigma_r_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_rotational >= 0.0, failed, "sigma_Theta_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_rotational, cip.dead_zone_e0_rotational), failed, "rotational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational), failed, "x rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational), failed, "r rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
+
+  // Command filters: the filter computes -A^-1 B
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_mu), failed, "A_filter_mu must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_omega_d), failed, "A_filter_omega_d must be Hurwitz");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "QRBP MRAC_GEOMETRIC gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "QRBP MRAC_GEOMETRIC gain checks passed");
 }
 
 // Function to update all the states

@@ -61,6 +61,9 @@ pid::pid(flight_params* p, const std::string & controller_log_dir_) :
     // Reading in the parameters
     read_params("./src/acsl_flight/params/control_algorithms/quadm/PID/gains_PID.json");
 
+    // Check the gain conditions this controller relies on, before init() uses them
+    validateGains();
+
     // Initial Conditions
     init();    
 }
@@ -105,6 +108,28 @@ void pid::init(){
     
     // Fill up the zeros Vector for resetting events in the Integrator
     zeros.fill(0.0);
+}
+
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void pid::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "PID gain check failed:";
+  bool all_passed = true;
+
+  // Baseline PID loops
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_rot, cip.Ki_rot, cip.Kd_rot), failed, "rotational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "PID gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "PID gain checks passed");
 }
 
 

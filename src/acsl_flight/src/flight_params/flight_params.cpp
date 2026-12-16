@@ -57,6 +57,11 @@ namespace _flight_params_
         read.weatherApp = j["FlightMainParams"]["weatherApp"];
         read.controller_rate = j["FlightMainParams"]["controller_rate"];
 
+        // The mission arms first, then starts the trajectory
+        if (!(read.start_time > read.arm_time)) {
+            FLIGHTSTACK_FATAL(MsgSource::PARAMS, "FlightMainParams: start_time must be later than arm_time");
+        }
+
         // Motor failure emulation (optional section: disabled if it is missing)
         if (j.contains("MotorFailureParams")) {
             const auto& mf = j["MotorFailureParams"];

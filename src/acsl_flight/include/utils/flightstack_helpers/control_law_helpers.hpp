@@ -164,6 +164,44 @@ inline bool isHurwitz(const Eigen::MatrixBase<Derived>& A)
     return (Eigen::EigenSolver<typename Derived::PlainObject>(A).eigenvalues().real().array() < 0.0).all();
 }
 
+// True if the diagonal PID gains make s^3 + Kd s^2 + Kp s + Ki Hurwitz on every axis:
+// Kp > 0, Kd > 0, Ki >= 0 and Kd * Kp > Ki (Routh-Hurwitz)
+inline bool isRouthStable(const Eigen::Matrix3d& Kp, const Eigen::Matrix3d& Ki, const Eigen::Matrix3d& Kd)
+{
+    if (!Kp.isDiagonal() || !Ki.isDiagonal() || !Kd.isDiagonal()) {
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const double kp = Kp(i, i), ki = Ki(i, i), kd = Kd(i, i);
+        if (!(kp > 0.0 && kd > 0.0 && ki >= 0.0 && kd * kp > ki)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// True if the second-order error model A = [0 I; -Kp -Kd] is Hurwitz
+inline bool isSecondOrderHurwitz(const Eigen::Matrix3d& Kp, const Eigen::Matrix3d& Kd)
+{
+    Eigen::Matrix<double, 6, 6> A = Eigen::Matrix<double, 6, 6>::Zero();
+    A.block<3, 3>(0, 3) = Eigen::Matrix3d::Identity();
+    A.block<3, 3>(3, 0) = -Kp;
+    A.block<3, 3>(3, 3) = -Kd;
+    return isHurwitz(A);
+}
+
+// True if the dead-zone modulation is well defined: it divides by (1 - delta) * e0
+inline bool isValidDeadZone(const double delta, const double e0)
+{
+    return delta > 0.0 && delta < 1.0 && e0 > 0.0;
+}
+
+// True if the projection ball and its boundary layer are well defined: it divides by epsilon
+inline bool isValidProjection(const double x_max, const double epsilon)
+{
+    return x_max > 0.0 && epsilon > 0.0;
+}
+
 }   // namespace _gain_checks_
 
 #endif  // CONTROL_LAW_HELPERS_HPP_

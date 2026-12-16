@@ -126,6 +126,7 @@ class mrac_geometric_na_ebci: public controller_base
       // Implementing functions from controller_base
       void read_params(const std::string& jsonFile);
       void init();
+      void validateGains() const;
 
       // Piecewise polynomial trajectory object
       piecewise_polynomial_trajectory ud;
