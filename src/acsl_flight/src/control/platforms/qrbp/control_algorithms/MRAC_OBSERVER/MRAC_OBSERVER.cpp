@@ -991,7 +991,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 
 	// Adaptive laws
 	m.K_hat_y_mrao_dot << -oip.Gamma_y_observer * m.y_measured_mrao * m.obs_error_mrao.transpose();
-	m.Theta_hat_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_mrao * m.obs_error_mrao.transpose();
+	m.Theta_hat_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_mrao * m.obs_error_mrao.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_mrao, m.K_hat_y_mrao_dot,
@@ -1029,7 +1029,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 
 	// Adaptive laws
 	m.K_hat_y_vs_mrao_dot << -oip.Gamma_y_observer * m.y_measured_vs_mrao * m.obs_error_vs_mrao.transpose();
-	m.Theta_hat_vs_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_vs_mrao * m.obs_error_vs_mrao.transpose();
+	m.Theta_hat_vs_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_vs_mrao * m.obs_error_vs_mrao.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_mrao, m.K_hat_y_vs_mrao_dot,
@@ -1063,7 +1063,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Adaptive laws
 	m.K_hat_y_2l_mrao_dot << -oip.Gamma_y_observer * m.y_measured_2l_mrao
 	                           * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
-	m.Theta_hat_2l_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_2l_mrao
+	m.Theta_hat_2l_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_2l_mrao
 	                             * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
 	m.K_hat_g_y_2l_mrao_dot << -oip.Gamma_g_y_observer * m.obs_error_2l_mrao
 	                             * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
@@ -1113,7 +1113,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Adaptive laws
 	m.K_hat_y_vs_2l_mrao_dot << -oip.Gamma_y_observer * m.y_measured_vs_2l_mrao
 	                              * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
-	m.Theta_hat_vs_2l_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_vs_2l_mrao
+	m.Theta_hat_vs_2l_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_vs_2l_mrao
 	                                * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
 	m.K_hat_g_y_vs_2l_mrao_dot << -oip.Gamma_g_y_observer * m.obs_error_vs_2l_mrao
 	                                * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
@@ -1157,7 +1157,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 
 	// Adaptive laws
 	m.K_hat_y_mrad_dot << -dip.Gamma_y_diff * m.y_measured_mrad * m.obs_error_mrad.transpose();
-	m.Theta_hat_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_mrad * m.obs_error_mrad.transpose();
+	m.Theta_hat_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_mrad * m.obs_error_mrad.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_mrad, m.K_hat_y_mrad_dot,
@@ -1196,7 +1196,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 
 	// Adaptive laws
 	m.K_hat_y_vs_mrad_dot << -dip.Gamma_y_diff * m.y_measured_vs_mrad * m.obs_error_vs_mrad.transpose();
-	m.Theta_hat_vs_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_vs_mrad * m.obs_error_vs_mrad.transpose();
+	m.Theta_hat_vs_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_vs_mrad * m.obs_error_vs_mrad.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_mrad, m.K_hat_y_vs_mrad_dot,
@@ -1231,7 +1231,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Adaptive laws
 	m.K_hat_y_2l_mrad_dot << -dip.Gamma_y_diff * m.y_measured_2l_mrad
 	                           * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
-	m.Theta_hat_2l_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_2l_mrad
+	m.Theta_hat_2l_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_2l_mrad
 	                             * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
 	m.K_hat_g_y_2l_mrad_dot << -dip.Gamma_g_y_diff * m.obs_error_2l_mrad
 	                             * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
@@ -1283,7 +1283,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Adaptive laws
 	m.K_hat_y_vs_2l_mrad_dot << -dip.Gamma_y_diff * m.y_measured_vs_2l_mrad
 	                              * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
-	m.Theta_hat_vs_2l_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_vs_2l_mrad
+	m.Theta_hat_vs_2l_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_vs_2l_mrad
 	                                * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
 	m.K_hat_g_y_vs_2l_mrad_dot << -dip.Gamma_g_y_diff * m.obs_error_vs_2l_mrad
 	                                * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
