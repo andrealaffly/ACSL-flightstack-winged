@@ -74,33 +74,6 @@ mrac_geometric::~mrac_geometric() {
 	// Destructor implementation
 }
 
-// Incrementally unwrap yaw by removing ±2*pi jumps in the difference.
-double mrac_geometric::unwrapPsiSimple(double psi_wrapped, ::_quadm_::_mrac_geometric_::SimplePsiUnwrapState &state)
-{
-    constexpr double pi    = M_PI;
-    constexpr double twoPi = 2.0 * M_PI;
-
-    // First sample: just pass through
-    if (!state.initialized) {
-        state.prevUnwrapped = psi_wrapped;
-        state.initialized   = true;
-        return psi_wrapped;
-    }
-
-    double dp = psi_wrapped - state.prevUnwrapped;
-
-    // Bring the increment into [-pi, pi]
-    if (dp > pi) {
-        dp -= twoPi;
-    } else if (dp < -pi) {
-        dp += twoPi;
-    }
-
-    double psi_unwrapped = state.prevUnwrapped + dp;
-    state.prevUnwrapped  = psi_unwrapped;
-    return psi_unwrapped;
-}
-
 // Implementing virtual functions from controller_base
 void mrac_geometric::read_params(const std::string& jsonFile) {
 	
@@ -332,7 +305,6 @@ void mrac_geometric::update([[maybe_unused]] double time,
   cim.r_dot_user = ud.getUserDefinedVelocity();
   cim.r_ddot_user = ud.getUserDefinedAcceleration();  
   cim.psi_user = ud.getUserDefinedYaw();
-  cim.psi_user_unwrapped = unwrapPsiSimple(cim.psi_user, this->psiState);
   cim.psi_dot_user = ud.getUserDefinedYawRate();
 
   // 3. Capture the time before the execution of the controller ------------------

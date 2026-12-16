@@ -620,13 +620,6 @@ struct differentiator_internal_members
     bool proj_op_activated_K_hat_g_y_vs_2l_mrad;        // Projection operator activation - VS 2L MRAD
 };
 
-// State for the incremental yaw unwrapping used by the differentiators
-struct SimplePsiUnwrapState
-{
-    double prevUnwrapped = 0.0;                         // Last unwrapped yaw
-    bool initialized = false;                           // False until the first yaw sample
-};
-
 
 } // namespace _mrac_observer_
 } // namespace _qrbp_

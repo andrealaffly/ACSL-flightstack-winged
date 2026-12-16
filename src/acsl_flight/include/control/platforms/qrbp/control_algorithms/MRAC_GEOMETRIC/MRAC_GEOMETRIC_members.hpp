@@ -136,7 +136,6 @@ struct controller_internal_members {
   Matrix<double, 3, 1> r_dot_user;                        // Translational user veloctiy command
   Matrix<double, 3, 1> r_ddot_user;                       // Translational user acceleration command 
   double psi_user;                                               // Rotational command for psi
-  double psi_user_unwrapped;                                     // Rotational command for psi without the -pi to pi jumps but as a continuous signal
   double psi_dot_user;                                           // Rotational command for psi rate
   Matrix<double, 3, 1> r_cmd_tran;                        // Translational reference command
   Matrix<double, 6, 1> x_tran_ref_dot;                    // Translational reference model

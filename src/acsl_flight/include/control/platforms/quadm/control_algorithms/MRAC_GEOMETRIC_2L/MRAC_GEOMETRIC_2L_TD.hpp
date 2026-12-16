@@ -68,21 +68,6 @@ using namespace _adaptive_laws_;
 namespace _quadm_{
 namespace _mrac_geometric_2l_{
 
-/**
- * @brief State for simple incremental yaw unwrapping.
- *
- * Maintains the last unwrapped yaw and an initialization flag.
- */
-struct SimplePsiUnwrapState {
-    double prevUnwrapped;
-    bool   initialized;
-
-    SimplePsiUnwrapState()
-        : prevUnwrapped(0.0),
-        initialized(false)
-    {}
-};
-
 class mrac_geometric_2l: public controller_base
 {
   public:
@@ -157,9 +142,6 @@ class mrac_geometric_2l: public controller_base
       // Define the internal integrated state members of the controller
       controller_integrated_state_members csm; 
 
-      // Member to unwrap the heading for heading command
-      ::_quadm_::_mrac_geometric_2l_::SimplePsiUnwrapState psiState;
-
     private:
       // Function to compute the translational control in the inertial frame
       void compute_translational_control_in_I();
@@ -175,9 +157,6 @@ class mrac_geometric_2l: public controller_base
 
       // Function to compute the normalized thrust
       void compute_normalized_thrusts();
-
-      // Incrementally unwrap yaw by removing ±2*pi jumps in the difference.
-      double unwrapPsiSimple(double psi_wrapped, ::_quadm_::_mrac_geometric_2l_::SimplePsiUnwrapState &state);
 
       // Assign the values from rk4 to controller internal members
       void assign_from_rk4();

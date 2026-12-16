@@ -189,6 +189,29 @@ namespace _utilities_
         return continuous_error;
     }
 
+    // State of the incremental angle unwrapping: the last unwrapped angle
+    struct AngleUnwrapState
+    {
+        double prev_unwrapped = 0.0;                    // Last unwrapped angle
+        bool initialized = false;                       // False until the first sample
+    };
+
+    // Unwraps an angle given in [-pi, pi] into a continuous signal, for any number of turns: each step adds the
+    // shortest increment, in [-pi, pi], from the previous unwrapped angle
+    // Example usage : double psi_continuous = unwrapAngle(psi, psi_unwrap_state);
+    inline double unwrapAngle(const double angle_wrapped, AngleUnwrapState& state)
+    {
+        // First sample: pass it through
+        if (!state.initialized) {
+            state.prev_unwrapped = angle_wrapped;
+            state.initialized = true;
+            return angle_wrapped;
+        }
+
+        state.prev_unwrapped += std::remainder(angle_wrapped - state.prev_unwrapped, 2.0 * M_PI);
+        return state.prev_unwrapped;
+    }
+
     // Stops the flight stack if a JSON matrix is not exactly rows x cols, so a wrong size is not silently cut
     inline void checkJsonMatrixShape(const nlohmann::json& jsonMatrix, const int rows, const int cols)
     {

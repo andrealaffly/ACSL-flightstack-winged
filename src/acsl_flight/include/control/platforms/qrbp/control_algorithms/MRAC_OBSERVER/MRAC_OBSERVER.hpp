@@ -184,7 +184,7 @@ class mrac_observer : public controller_base
         differentiator_integrated_state_members dsm;
 
         // Yaw unwrapping state for the differentiators
-        SimplePsiUnwrapState psiState;
+        AngleUnwrapState psiState;
 
         // True once the observer and differentiator states start at the measured states
         bool estimators_initialized = false;
@@ -227,8 +227,6 @@ class mrac_observer : public controller_base
         void pack_estimator_states(observer_integrated_state_members& o, differentiator_integrated_state_members& d,
                                    rk4_array<double, NSE>& y);
 
-        // Function to unwrap the yaw angle incrementally
-        double unwrapPsiSimple(double psi_wrapped, SimplePsiUnwrapState &state);
 
         // Assign the values from rk4 to controller internal members
         void assign_from_rk4();

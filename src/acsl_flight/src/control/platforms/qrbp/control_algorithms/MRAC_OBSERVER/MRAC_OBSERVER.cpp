@@ -385,7 +385,7 @@ void mrac_observer::update([[maybe_unused]] double time,
 	cim.eta_rot_rate = cim.Jacobian_inv * cim.omega_rot;
 
 	// 10. Unwrap the yaw, so that the differentiator estimates do not jump at +-pi
-	cim.eta_rot_unwrapped << cim.eta_rot(0), cim.eta_rot(1), unwrapPsiSimple(cim.eta_rot(2), psiState);
+	cim.eta_rot_unwrapped << cim.eta_rot(0), cim.eta_rot(1), unwrapAngle(cim.eta_rot(2), psiState);
 
 	// 11. Assign the values from the integrators ------------------------------------
 	assign_from_rk4();
@@ -1298,28 +1298,6 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	projectGainDerivative(s.K_hat_g_y_vs_2l_mrad, m.K_hat_g_y_vs_2l_mrad_dot,
 	                      dip.projection_x_max_K_hat_g_y_diff, dip.projection_epsilon_K_hat_g_y_diff,
 	                      dip.Gamma_g_y_diff, m.proj_op_activated_K_hat_g_y_vs_2l_mrad);
-}
-
-// Function to unwrap the yaw angle incrementally: each step adds the wrapped increment to the previous unwrapped yaw
-double mrac_observer::unwrapPsiSimple(double psi_wrapped, SimplePsiUnwrapState &state)
-{
-	// First sample: pass it through
-	if (!state.initialized) {
-		state.prevUnwrapped = psi_wrapped;
-		state.initialized = true;
-		return psi_wrapped;
-	}
-
-	// Bring the increment into [-pi, pi]
-	double dp = psi_wrapped - state.prevUnwrapped;
-	if (dp > M_PI) {
-		dp -= 2.0 * M_PI;
-	} else if (dp < -M_PI) {
-		dp += 2.0 * M_PI;
-	}
-
-	state.prevUnwrapped += dp;
-	return state.prevUnwrapped;
 }
 
 // Function to print to terminal during runtime
