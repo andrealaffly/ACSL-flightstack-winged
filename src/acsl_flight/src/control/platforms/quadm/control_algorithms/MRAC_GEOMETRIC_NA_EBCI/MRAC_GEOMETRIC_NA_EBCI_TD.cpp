@@ -266,6 +266,11 @@ void mrac_geometric_na_ebci::validateGains() const
   if (cip.use_ebci) {
     all_passed &= FLIGHTSTACK_REQUIRE(source, cip.lambda_bar_tran > 0.0 && cip.xi_bar_d_tran >= 0.0 && cip.delta_ebci_tran > 0.0, failed, "EBCI tran needs lambda_bar > 0, xi_bar_d >= 0 and delta_ebci > 0");
     all_passed &= FLIGHTSTACK_REQUIRE(source, cip.lambda_bar_rot > 0.0 && cip.xi_bar_d_rot >= 0.0 && cip.delta_ebci_rot > 0.0, failed, "EBCI rot needs lambda_bar > 0, xi_bar_d >= 0 and delta_ebci > 0");
+
+    // Theorem 10.2: lambda_bar must be a lower bound on the input gain, 1/MASS for the force and 1/lambda_max(J) for the torque
+    all_passed &= FLIGHTSTACK_REQUIRE(source, cip.lambda_bar_tran <= 1.0 / MASS, failed, "EBCI tran needs lambda_bar <= 1/MASS");
+    const double lambda_max_J = Eigen::SelfAdjointEigenSolver<Matrix3d>(inertia_matrix_q).eigenvalues().maxCoeff();
+    all_passed &= FLIGHTSTACK_REQUIRE(source, cip.lambda_bar_rot <= 1.0 / lambda_max_J, failed, "EBCI rot needs lambda_bar <= 1/lambda_max(J)");
   }
 
   if (!all_passed) {
