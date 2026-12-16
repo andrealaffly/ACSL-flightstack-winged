@@ -32,6 +32,13 @@
  * Description: PID with angular veocities for the QRBP. Inherits 
  *              controller_base class for the basic functionality 
  *              that is to be used for all control algorithms.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/

@@ -38,6 +38,14 @@
  *              (MRAD, VS MRAD, 2L MRAD, VS 2L MRAD) that estimate the Euler
  *              angle rates from the measured Euler angles. Their estimates
  *              are logged and do not enter the control law.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
+ *              The inverse map is used only to log the Euler-angle rates.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
