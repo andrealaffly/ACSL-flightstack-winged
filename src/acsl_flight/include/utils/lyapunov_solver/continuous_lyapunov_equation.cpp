@@ -75,7 +75,11 @@
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
 
+// GCC 13 reports a false -Wmaybe-uninitialized inside Eigen's triangular product
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #include "continuous_lyapunov_equation.hpp"
+#pragma GCC diagnostic pop
 
 using Eigen::Matrix2d;
 using Eigen::MatrixXd;
@@ -231,7 +235,7 @@ namespace _lyapunov_solver_{
         MatrixXd x_bar_11(n, n), x_bar(m - n, n);
         if (n == 1) {
             // solving equation 3.1
-            x_bar_11 << Solve1By1RealContinuousLyapunovEquation(s_11, q_bar_11);
+            x_bar_11(0, 0) = Solve1By1RealContinuousLyapunovEquation(s_11, q_bar_11)(0);
             // solving equation 3.2
             const MatrixXd lhs{S_1.transpose() +
                             MatrixXd::Identity(S_1.cols(), S_1.rows()) * s_11(0)};

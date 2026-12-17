@@ -59,7 +59,7 @@ namespace _quadm_{
     // Constants
     inline constexpr double G = 9.81;
     inline constexpr double RHO_HAT = 1.225;
-    inline constexpr double PI = 3.1415;
+    inline constexpr double PI = M_PI;
     inline constexpr double PIHALF = (PI/2);
     inline constexpr double DEG2RAD = (PI/180);
     inline constexpr double RAD2DEG = (180/PI);

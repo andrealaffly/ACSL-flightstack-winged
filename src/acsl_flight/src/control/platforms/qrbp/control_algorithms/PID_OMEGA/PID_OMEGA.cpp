@@ -32,6 +32,13 @@
  * Description: PID  with angular velocities for the QRBP. Inherts the
  *              class controller_base for the basic functionality that 
  *              is to be used for all control algorithms.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -60,6 +67,9 @@ pid_omega::pid_omega(flight_params* p, const std::string & controller_log_dir_) 
 
     // Reading in the parameters
     read_params("./src/acsl_flight/params/control_algorithms/qrbp/PID_OMEGA/gains_PID_OMEGA.json");
+
+    // Check the gain conditions this controller relies on, before init() uses them
+    validateGains();
 
     // Initial Conditions
     init();
@@ -107,23 +117,45 @@ void pid_omega::init(){
     cim.filter_omega_z_d.setMatrices(A_filter_yaw_dot_ref, B_filter_yaw_dot_ref, C_filter_yaw_dot_ref);
 }
 
-void pid_omega::update(double time, 
-                       double x,
-                       double y,
-                       double z,
-                       double vx,
-                       double vy,
-                       double vz,
-                       double q0,
-                       double q1,
-                       double q2,
-                       double q3,
-                       double roll,
-                       double pitch,
-                       double yaw,
-                       double w_x,
-                       double w_y,
-                       double w_z)     
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void pid_omega::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "PID_OMEGA gain check failed:";
+  bool all_passed = true;
+
+  // Baseline PID loops
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_rot, cip.Ki_rot, cip.Kd_rot), failed, "rotational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "PID_OMEGA gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "PID_OMEGA gain checks passed");
+}
+
+void pid_omega::update([[maybe_unused]] double time, 
+                       [[maybe_unused]] double x,
+                       [[maybe_unused]] double y,
+                       [[maybe_unused]] double z,
+                       [[maybe_unused]] double vx,
+                       [[maybe_unused]] double vy,
+                       [[maybe_unused]] double vz,
+                       [[maybe_unused]] double q0,
+                       [[maybe_unused]] double q1,
+                       [[maybe_unused]] double q2,
+                       [[maybe_unused]] double q3,
+                       [[maybe_unused]] double roll,
+                       [[maybe_unused]] double pitch,
+                       [[maybe_unused]] double yaw,
+                       [[maybe_unused]] double w_x,
+                       [[maybe_unused]] double w_y,
+                       [[maybe_unused]] double w_z)     
 {
     // 1. Assign all the states ----------------------------------------------------
     cim.t = time;

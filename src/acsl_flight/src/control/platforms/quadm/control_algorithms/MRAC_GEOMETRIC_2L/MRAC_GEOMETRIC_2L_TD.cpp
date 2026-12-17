@@ -61,6 +61,9 @@ mrac_geometric_2l::mrac_geometric_2l(flight_params* p, const std::string & contr
 	// Reading in the paramters
 	read_params("./src/acsl_flight/params/control_algorithms/quadm/MRAC_GEOMETRIC_2L/gains_MRAC_GEOMETRIC_2L.json");
 
+	// Check the gain conditions this controller relies on, before init() uses them
+	validateGains();
+
 	// Initial Conditions 
 	init();
 	
@@ -69,33 +72,6 @@ mrac_geometric_2l::mrac_geometric_2l(flight_params* p, const std::string & contr
 // Destructor 
 mrac_geometric_2l::~mrac_geometric_2l() {
 	// Destructor implementation
-}
-
-// Incrementally unwrap yaw by removing ±2*pi jumps in the difference.
-double mrac_geometric_2l::unwrapPsiSimple(double psi_wrapped, ::_quadm_::_mrac_geometric_2l_::SimplePsiUnwrapState &state)
-{
-    constexpr double pi    = M_PI;
-    constexpr double twoPi = 2.0 * M_PI;
-
-    // First sample: just pass through
-    if (!state.initialized) {
-        state.prevUnwrapped = psi_wrapped;
-        state.initialized   = true;
-        return psi_wrapped;
-    }
-
-    double dp = psi_wrapped - state.prevUnwrapped;
-
-    // Bring the increment into [-pi, pi]
-    if (dp > pi) {
-        dp -= twoPi;
-    } else if (dp < -pi) {
-        dp += twoPi;
-    }
-
-    double psi_unwrapped = state.prevUnwrapped + dp;
-    state.prevUnwrapped  = psi_unwrapped;
-    return psi_unwrapped;
 }
 
 // Implementing virtual functions from controller_base
@@ -130,13 +106,6 @@ void mrac_geometric_2l::read_params(const std::string& jsonFile) {
   cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);
   cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);
   cip.Ka_att = jsonToScaledMatrix<double, 3, 1>(j["ROTATIONAL"]["Ka_rotational"]);
-
-  // The attitude error function needs positive, distinct weights (four isolated equilibria)
-  if (!(cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) &&
-        cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2)))
-  {
-    FLIGHTSTACK_FATAL(MsgSource::CONTROL, "Ka_rotational must be positive and distinct. Got:", cip.Ka_att.transpose());
-  }
 
   cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
   cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
@@ -254,24 +223,89 @@ void mrac_geometric_2l::init() {
 
 }
 
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void mrac_geometric_2l::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "MRAC_GEOMETRIC_2L gain check failed:";
+  bool all_passed = true;
+
+  // Translational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isSecondOrderHurwitz(cip.Kp_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
+
+  // Rotational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_att), failed, "KP_rotational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kd_att), failed, "KD_rotational must be positive definite");
+  // The attitude error function needs positive, distinct weights (four isolated equilibria)
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) && cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2), failed, "Ka_rotational must be positive and distinct");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_omega_ref), failed, "KP_omega_ref must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_rot), failed, "Q_rotational must be positive definite");
+
+  // Adaptive rates
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_tran), failed, "Gamma_x_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_tran), failed, "Gamma_r_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_rot), failed, "Gamma_x_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_rot), failed, "Gamma_r_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_rot), failed, "Gamma_Theta_rot must be positive definite");
+
+  // e-modification, dead zone and projection
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_rotational >= 0.0, failed, "sigma_x_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_rotational >= 0.0, failed, "sigma_r_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_rotational >= 0.0, failed, "sigma_Theta_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_rotational, cip.dead_zone_e0_rotational), failed, "rotational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational), failed, "x rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational), failed, "r rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
+
+  // Command filters: the filter computes -A^-1 B
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_mu), failed, "A_filter_mu must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_omega_d), failed, "A_filter_omega_d must be Hurwitz");
+
+  // Second layer
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isSecondOrderHurwitz(cip.Kp_aux_tran, cip.Kd_aux_tran), failed, "auxiliary error model A_aux must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_g_tran), failed, "Gamma_g_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_g_translational >= 0.0, failed, "sigma_g_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_g_translational, cip.projection_epsilon_g_translational), failed, "g translational projection needs x_max > 0 and epsilon > 0");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "MRAC_GEOMETRIC_2L gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "MRAC_GEOMETRIC_2L gain checks passed");
+}
+
 // Function to update all the states
-void mrac_geometric_2l::update(double time,
-                            double x,
-                            double y,
-                            double z,
-                            double vx,
-                            double vy,
-                            double vz,
-                            double q0,
-                            double q1,
-                            double q2,
-                            double q3,
-                            double roll,
-                            double pitch,
-                            double yaw,
-                            double w_x,
-                            double w_y,
-                            double w_z)
+void mrac_geometric_2l::update([[maybe_unused]] double time,
+                               [[maybe_unused]] double x,
+                               [[maybe_unused]] double y,
+                               [[maybe_unused]] double z,
+                               [[maybe_unused]] double vx,
+                               [[maybe_unused]] double vy,
+                               [[maybe_unused]] double vz,
+                               [[maybe_unused]] double q0,
+                               [[maybe_unused]] double q1,
+                               [[maybe_unused]] double q2,
+                               [[maybe_unused]] double q3,
+                               [[maybe_unused]] double roll,
+                               [[maybe_unused]] double pitch,
+                               [[maybe_unused]] double yaw,
+                               [[maybe_unused]] double w_x,
+                               [[maybe_unused]] double w_y,
+                               [[maybe_unused]] double w_z)
 {
 
   // 1. Assign all the states ----------------------------------------------------
@@ -300,7 +334,6 @@ void mrac_geometric_2l::update(double time,
   cim.r_dot_user = ud.getUserDefinedVelocity();
   cim.r_ddot_user = ud.getUserDefinedAcceleration();  
   cim.psi_user = ud.getUserDefinedYaw();
-  cim.psi_user_unwrapped = unwrapPsiSimple(cim.psi_user, this->psiState);
   cim.psi_dot_user = ud.getUserDefinedYawRate();
 
   // 3. Capture the time before the execution of the controller ------------------
@@ -406,11 +439,9 @@ void mrac_geometric_2l::compute_translational_control_in_I()
                                   + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
                                   - MASS * G * e3_basis;                       // Weight Dynamic inversion term
 
-  // Outer loop regressor (aerodynamic drag term)
-  // Compute velocity in body frame J: v_J = R_ij * v_I
-  Matrix<double, 3, 1> v_J = cim.Rij * cim.x_tran_vel;
-  double v_J_norm = v_J.norm();
-  cim.outer_loop_regressor << -0.5 * v_J * v_J_norm;
+  // Outer loop regressor (aerodynamic drag term), in the inertial frame like the force it corrects
+  double v_I_norm = cim.x_tran_vel.norm();
+  cim.outer_loop_regressor << -0.5 * cim.x_tran_vel * v_I_norm;
                                   
   // Compute the augmented regressor vector
   cim.augmented_outer_loop_regressor << cim.mu_tran_baseline,
@@ -476,7 +507,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_x_tran, 
                               cim.K_hat_x_tran_dot,
                               cip.projection_x_max_x_translational,
-                              cip.projection_epsilon_x_translational);
+                              cip.projection_epsilon_x_translational,
+                              cip.Gamma_x_tran);
 
   cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
   cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -486,7 +518,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_r_tran,
                               cim.K_hat_r_tran_dot,
                               cip.projection_x_max_r_translational,
-                              cip.projection_epsilon_r_translational);
+                              cip.projection_epsilon_r_translational,
+                              cip.Gamma_r_tran);
 
   cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
   cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -496,7 +529,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.Theta_hat_tran,
                               cim.Theta_hat_tran_dot,
                               cip.projection_x_max_Theta_translational,
-                              cip.projection_epsilon_Theta_translational);
+                              cip.projection_epsilon_Theta_translational,
+                              cip.Gamma_Theta_tran);
 
   cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
   cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -506,7 +540,8 @@ void mrac_geometric_2l::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_g_tran,
                               cim.K_hat_g_tran_dot,
                               cip.projection_x_max_g_translational,
-                              cip.projection_epsilon_g_translational);
+                              cip.projection_epsilon_g_translational,
+                              cip.Gamma_g_tran);
 
   cim.K_hat_g_tran_dot = proj_op_output_K_hat_g_translational.projected_matrix;
   cim.proj_op_activated_K_hat_g_translational = proj_op_output_K_hat_g_translational.projection_operator_activated;
@@ -702,7 +737,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.K_hat_x_rot,
                               cim.K_hat_x_rot_dot,
                               cip.projection_x_max_x_rotational,
-                              cip.projection_epsilon_x_rotational);
+                              cip.projection_epsilon_x_rotational,
+                              cip.Gamma_x_rot);
 
   cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
   cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
@@ -712,7 +748,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.K_hat_r_rot,
                               cim.K_hat_r_rot_dot,
                               cip.projection_x_max_r_rotational,
-                              cip.projection_epsilon_r_rotational);
+                              cip.projection_epsilon_r_rotational,
+                              cip.Gamma_r_rot);
                               
   cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
   cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
@@ -722,7 +759,8 @@ void mrac_geometric_2l::compute_rotational_control()
       _ball_::projectionMatrix(csm.Theta_hat_rot,
                               cim.Theta_hat_rot_dot,
                               cip.projection_x_max_Theta_rotational,
-                              cip.projection_epsilon_Theta_rotational);
+                              cip.projection_epsilon_Theta_rotational,
+                              cip.Gamma_Theta_rot);
 
   cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
   cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;

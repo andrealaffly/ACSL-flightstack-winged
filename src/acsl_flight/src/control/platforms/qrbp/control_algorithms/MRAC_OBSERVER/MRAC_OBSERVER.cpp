@@ -38,6 +38,14 @@
  *              (MRAD, VS MRAD, 2L MRAD, VS 2L MRAD) that estimate the Euler
  *              angle rates from the measured Euler angles. Their estimates
  *              are logged and do not enter the control law.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
+ *              The inverse map is used only to log the Euler-angle rates.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -62,12 +70,13 @@ namespace _mrac_observer_{
 
 namespace {
 
-// Ball projection of an adaptive gain derivative, recording whether the projection was active
-template <typename Gain, typename GainDot>
+// Ball projection of an adaptive gain derivative weighted by its adaptive rate Gamma, recording whether the
+// projection was active
+template <typename Gain, typename GainDot, typename GammaMatrix>
 inline void projectGainDerivative(const Gain& gain, GainDot& gain_dot, const double x_max, const double epsilon,
-                                  bool& activated)
+                                  const GammaMatrix& Gamma, bool& activated)
 {
-	const auto output = _projection_operator_::_ball_::projectionMatrix(gain, gain_dot, x_max, epsilon);
+	const auto output = _projection_operator_::_ball_::projectionMatrix(gain, gain_dot, x_max, epsilon, Gamma);
 	gain_dot = output.projected_matrix;
 	activated = output.projection_operator_activated;
 }
@@ -80,6 +89,9 @@ mrac_observer::mrac_observer(flight_params* p, const std::string & controller_lo
 
     // Reading in the paramters
     read_params("./src/acsl_flight/params/control_algorithms/qrbp/MRAC_OBSERVER/gains_MRAC_OBSERVER.json");
+
+    // Check the gain conditions this controller relies on, before init() uses them
+    validateGains();
 
     // Initial Conditions
     init();
@@ -107,7 +119,7 @@ void mrac_observer::read_params(const std::string& jsonFile) {
 	cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
 	cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
 	cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
-	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 30, 30>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
+	cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 12, 12>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
 	cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
 
 	// Rotational Parameters
@@ -264,24 +276,76 @@ void mrac_observer::init() {
 	cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
 }
 
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void mrac_observer::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "MRAC_OBSERVER gain check failed:";
+  bool all_passed = true;
+
+  // Translational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isSecondOrderHurwitz(cip.Kp_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
+
+  // Rotational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_rot, cip.Ki_rot, cip.Kd_rot), failed, "rotational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_omega_ref), failed, "KP_omega_ref must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_rot), failed, "Q_rotational must be positive definite");
+
+  // Adaptive rates
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_tran), failed, "Gamma_x_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_tran), failed, "Gamma_r_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_tran must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_rot), failed, "Gamma_x_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_rot), failed, "Gamma_r_rot must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_rot), failed, "Gamma_Theta_rot must be positive definite");
+
+  // e-modification, dead zone and projection
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_rotational >= 0.0, failed, "sigma_x_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_rotational >= 0.0, failed, "sigma_r_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_rotational >= 0.0, failed, "sigma_Theta_rotational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_rotational, cip.dead_zone_e0_rotational), failed, "rotational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational), failed, "x rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational), failed, "r rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "MRAC_OBSERVER gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "MRAC_OBSERVER gain checks passed");
+}
+
 // Function to update all the states
-void mrac_observer::update(double time,
-                           double x,
-                           double y,
-                           double z,
-                           double vx,
-                           double vy,
-                           double vz,
-                           double q0,
-                           double q1,
-                           double q2,
-                           double q3,
-                           double roll,
-                           double pitch,
-                           double yaw,
-                           double w_x,
-                           double w_y,
-                           double w_z)
+void mrac_observer::update([[maybe_unused]] double time,
+                           [[maybe_unused]] double x,
+                           [[maybe_unused]] double y,
+                           [[maybe_unused]] double z,
+                           [[maybe_unused]] double vx,
+                           [[maybe_unused]] double vy,
+                           [[maybe_unused]] double vz,
+                           [[maybe_unused]] double q0,
+                           [[maybe_unused]] double q1,
+                           [[maybe_unused]] double q2,
+                           [[maybe_unused]] double q3,
+                           [[maybe_unused]] double roll,
+                           [[maybe_unused]] double pitch,
+                           [[maybe_unused]] double yaw,
+                           [[maybe_unused]] double w_x,
+                           [[maybe_unused]] double w_y,
+                           [[maybe_unused]] double w_z)
 {
     // 1. Assign all the states ----------------------------------------------------
 	cim.t = time;
@@ -329,7 +393,7 @@ void mrac_observer::update(double time,
 	cim.eta_rot_rate = cim.Jacobian_inv * cim.omega_rot;
 
 	// 10. Unwrap the yaw, so that the differentiator estimates do not jump at +-pi
-	cim.eta_rot_unwrapped << cim.eta_rot(0), cim.eta_rot(1), unwrapPsiSimple(cim.eta_rot(2), psiState);
+	cim.eta_rot_unwrapped << cim.eta_rot(0), cim.eta_rot(1), unwrapAngle(cim.eta_rot(2), psiState);
 
 	// 11. Assign the values from the integrators ------------------------------------
 	assign_from_rk4();
@@ -587,49 +651,18 @@ void mrac_observer::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_
 
 }
 
-// Function to compute the outerloop regressor vector
+// Outer-loop regressor: the aerodynamic force directions in the inertial frame, scaled by the squared airspeed.
+// The columns of R_J_I * R_W_J are the drag, side force and lift directions (R_W_J maps wind to body, R_J_I maps body
+// to inertial). Each direction enters once, scaled by sqrt(3), which gives the same adaptive rate and parameter norm as
+// the earlier regressor that repeated the nine entries three times with equal gains and zero initial estimates.
 void mrac_observer::compute_outer_loop_regressor()
 {
-    // cache the variables
-    double sph = sin(cim.eta_rot(0));
-    double cph = cos(cim.eta_rot(0));
-    double sth = sin(cim.eta_rot(1));
-    double cth = cos(cim.eta_rot(1));
-    double sps = sin(cim.eta_rot(2));
-    double cps = cos(cim.eta_rot(2));
-    double sa = sin(cim.aero.states.alpha);
-    double ca = cos(cim.aero.states.alpha);
-    double sb = sin(cim.aero.states.beta);
-    double cb = cos(cim.aero.states.beta);
-    double v_norm_sq = cim.aero.states.v_norm_sq;
+    const Matrix3d force_directions = cim.aero.states.v_norm_sq * cim.R_J_I * cim.R_W_J;
+    const double basis_scale = std::sqrt(3.0);
 
-    cim.outer_loop_regressor << -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth),
-                                -v_norm_sq*(sb*(cph*sps - cps*sph*sth) - ca*cb*(sph*sps + cph*cps*sth) + cb*cps*sa*cth),
-                                -v_norm_sq*(ca*cb*(cps*sph - cph*sps*sth) - sb*(cph*cps + sph*sps*sth) + cb*sa*cth*sps),
-                                                                     v_norm_sq*(cb*sa*sth + sb*cth*sph + ca*cb*cph*cth),
-                                -v_norm_sq*(cb*(cph*sps - cps*sph*sth) + ca*sb*(sph*sps + cph*cps*sth) - cb*cps*sa*cth),
-                                 v_norm_sq*(cb*(cph*cps + sph*sps*sth) + ca*sb*(cps*sph - cph*sps*sth) + cb*sa*cth*sps),
-                                                                    -v_norm_sq*(cb*sa*sth - cb*cth*sph + ca*cph*sb*cth),
-                                                                   -v_norm_sq*(sa*(sph*sps + cph*cps*sth) + ca*cps*cth),
-                                                                    v_norm_sq*(sa*(cps*sph - cph*sps*sth) - ca*cth*sps),
-                                                                                        v_norm_sq*(ca*sth - cph*sa*cth);
+    cim.outer_loop_regressor << basis_scale * force_directions.col(0),
+                                basis_scale * force_directions.col(1),
+                                basis_scale * force_directions.col(2);
 }
 
 // Function to compute the inner loop regressor vector
@@ -727,7 +760,8 @@ void mrac_observer::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.K_hat_x_tran, 
                                     cim.K_hat_x_tran_dot,
                                     cip.projection_x_max_x_translational,
-                                    cip.projection_epsilon_x_translational);
+                                    cip.projection_epsilon_x_translational,
+                                    cip.Gamma_x_tran);
 
 		cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
 		cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -737,7 +771,8 @@ void mrac_observer::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.K_hat_r_tran,
                                     cim.K_hat_r_tran_dot,
                                     cip.projection_x_max_r_translational,
-                                    cip.projection_epsilon_r_translational);
+                                    cip.projection_epsilon_r_translational,
+                                    cip.Gamma_r_tran);
 
 		cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
 		cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -747,7 +782,8 @@ void mrac_observer::compute_translational_control_in_I()
 			_ball_::projectionMatrix(csm.Theta_hat_tran,
                                     cim.Theta_hat_tran_dot,
                                     cip.projection_x_max_Theta_translational,
-                                    cip.projection_epsilon_Theta_translational);
+                                    cip.projection_epsilon_Theta_translational,
+                                    cip.Gamma_Theta_tran);
 
 		cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
 		cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -879,7 +915,8 @@ void mrac_observer::compute_rotational_control()
 			_ball_::projectionMatrix(csm.K_hat_x_rot,
                                     cim.K_hat_x_rot_dot,
                                     cip.projection_x_max_x_rotational,
-                                    cip.projection_epsilon_x_rotational);
+                                    cip.projection_epsilon_x_rotational,
+                                    cip.Gamma_x_rot);
 
 		cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
 		cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
@@ -889,7 +926,8 @@ void mrac_observer::compute_rotational_control()
 			_ball_::projectionMatrix(csm.K_hat_r_rot,
                                     cim.K_hat_r_rot_dot,
                                     cip.projection_x_max_r_rotational,
-                                    cip.projection_epsilon_r_rotational);
+                                    cip.projection_epsilon_r_rotational,
+                                    cip.Gamma_r_rot);
 						
 		cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
 		cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
@@ -899,7 +937,8 @@ void mrac_observer::compute_rotational_control()
 			_ball_::projectionMatrix(csm.Theta_hat_rot,
                                     cim.Theta_hat_rot_dot,
                                     cip.projection_x_max_Theta_rotational,
-                                    cip.projection_epsilon_Theta_rotational);
+                                    cip.projection_epsilon_Theta_rotational,
+                                    cip.Gamma_Theta_rot);
 
 		cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
 		cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;
@@ -960,15 +999,15 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 
 	// Adaptive laws
 	m.K_hat_y_mrao_dot << -oip.Gamma_y_observer * m.y_measured_mrao * m.obs_error_mrao.transpose();
-	m.Theta_hat_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_mrao * m.obs_error_mrao.transpose();
+	m.Theta_hat_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_mrao * m.obs_error_mrao.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_mrao, m.K_hat_y_mrao_dot,
 	                      oip.projection_x_max_K_hat_y_observer, oip.projection_epsilon_K_hat_y_observer,
-	                      m.proj_op_activated_K_hat_y_mrao);
+	                      oip.Gamma_y_observer, m.proj_op_activated_K_hat_y_mrao);
 	projectGainDerivative(s.Theta_hat_mrao, m.Theta_hat_mrao_dot,
 	                      oip.projection_x_max_Theta_hat_observer, oip.projection_epsilon_Theta_hat_observer,
-	                      m.proj_op_activated_Theta_hat_mrao);
+	                      oip.Gamma_Theta_observer, m.proj_op_activated_Theta_hat_mrao);
 
 	// ----------------------------------------------------------------------------- VARIABLE STRUCTURE MRAO
 	// Measured output and output error
@@ -998,15 +1037,15 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 
 	// Adaptive laws
 	m.K_hat_y_vs_mrao_dot << -oip.Gamma_y_observer * m.y_measured_vs_mrao * m.obs_error_vs_mrao.transpose();
-	m.Theta_hat_vs_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_vs_mrao * m.obs_error_vs_mrao.transpose();
+	m.Theta_hat_vs_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_vs_mrao * m.obs_error_vs_mrao.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_mrao, m.K_hat_y_vs_mrao_dot,
 	                      oip.projection_x_max_K_hat_y_observer, oip.projection_epsilon_K_hat_y_observer,
-	                      m.proj_op_activated_K_hat_y_vs_mrao);
+	                      oip.Gamma_y_observer, m.proj_op_activated_K_hat_y_vs_mrao);
 	projectGainDerivative(s.Theta_hat_vs_mrao, m.Theta_hat_vs_mrao_dot,
 	                      oip.projection_x_max_Theta_hat_observer, oip.projection_epsilon_Theta_hat_observer,
-	                      m.proj_op_activated_Theta_hat_vs_mrao);
+	                      oip.Gamma_Theta_observer, m.proj_op_activated_Theta_hat_vs_mrao);
 
 	// ----------------------------------------------------------------------------- 2L MRAO
 	// Measured output and output error
@@ -1032,7 +1071,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Adaptive laws
 	m.K_hat_y_2l_mrao_dot << -oip.Gamma_y_observer * m.y_measured_2l_mrao
 	                           * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
-	m.Theta_hat_2l_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_2l_mrao
+	m.Theta_hat_2l_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_2l_mrao
 	                             * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
 	m.K_hat_g_y_2l_mrao_dot << -oip.Gamma_g_y_observer * m.obs_error_2l_mrao
 	                             * m.nu_2l_mrao.transpose() * oip.C_observer.transpose();
@@ -1040,13 +1079,13 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_2l_mrao, m.K_hat_y_2l_mrao_dot,
 	                      oip.projection_x_max_K_hat_y_observer, oip.projection_epsilon_K_hat_y_observer,
-	                      m.proj_op_activated_K_hat_y_2l_mrao);
+	                      oip.Gamma_y_observer, m.proj_op_activated_K_hat_y_2l_mrao);
 	projectGainDerivative(s.Theta_hat_2l_mrao, m.Theta_hat_2l_mrao_dot,
 	                      oip.projection_x_max_Theta_hat_observer, oip.projection_epsilon_Theta_hat_observer,
-	                      m.proj_op_activated_Theta_hat_2l_mrao);
+	                      oip.Gamma_Theta_observer, m.proj_op_activated_Theta_hat_2l_mrao);
 	projectGainDerivative(s.K_hat_g_y_2l_mrao, m.K_hat_g_y_2l_mrao_dot,
 	                      oip.projection_x_max_K_hat_g_y_observer, oip.projection_epsilon_K_hat_g_y_observer,
-	                      m.proj_op_activated_K_hat_g_y_2l_mrao);
+	                      oip.Gamma_g_y_observer, m.proj_op_activated_K_hat_g_y_2l_mrao);
 
 	// ----------------------------------------------------------------------------- VARIABLE STRUCTURE 2L MRAO
 	// Measured output and output error
@@ -1082,7 +1121,7 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Adaptive laws
 	m.K_hat_y_vs_2l_mrao_dot << -oip.Gamma_y_observer * m.y_measured_vs_2l_mrao
 	                              * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
-	m.Theta_hat_vs_2l_mrao_dot << -oip.Gamma_Theta_observer * m.Phi_y_vs_2l_mrao
+	m.Theta_hat_vs_2l_mrao_dot << oip.Gamma_Theta_observer * m.Phi_y_vs_2l_mrao
 	                                * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
 	m.K_hat_g_y_vs_2l_mrao_dot << -oip.Gamma_g_y_observer * m.obs_error_vs_2l_mrao
 	                                * m.nu_vs_2l_mrao.transpose() * oip.C_observer.transpose();
@@ -1090,13 +1129,13 @@ void mrac_observer::observe_outerloop(const observer_integrated_state_members& s
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_2l_mrao, m.K_hat_y_vs_2l_mrao_dot,
 	                      oip.projection_x_max_K_hat_y_observer, oip.projection_epsilon_K_hat_y_observer,
-	                      m.proj_op_activated_K_hat_y_vs_2l_mrao);
+	                      oip.Gamma_y_observer, m.proj_op_activated_K_hat_y_vs_2l_mrao);
 	projectGainDerivative(s.Theta_hat_vs_2l_mrao, m.Theta_hat_vs_2l_mrao_dot,
 	                      oip.projection_x_max_Theta_hat_observer, oip.projection_epsilon_Theta_hat_observer,
-	                      m.proj_op_activated_Theta_hat_vs_2l_mrao);
+	                      oip.Gamma_Theta_observer, m.proj_op_activated_Theta_hat_vs_2l_mrao);
 	projectGainDerivative(s.K_hat_g_y_vs_2l_mrao, m.K_hat_g_y_vs_2l_mrao_dot,
 	                      oip.projection_x_max_K_hat_g_y_observer, oip.projection_epsilon_K_hat_g_y_observer,
-	                      m.proj_op_activated_K_hat_g_y_vs_2l_mrao);
+	                      oip.Gamma_g_y_observer, m.proj_op_activated_K_hat_g_y_vs_2l_mrao);
 }
 
 // Function to compute the adaptive differentiator dynamics. The differentiators estimate z = [int eta; eta] from the
@@ -1126,15 +1165,15 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 
 	// Adaptive laws
 	m.K_hat_y_mrad_dot << -dip.Gamma_y_diff * m.y_measured_mrad * m.obs_error_mrad.transpose();
-	m.Theta_hat_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_mrad * m.obs_error_mrad.transpose();
+	m.Theta_hat_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_mrad * m.obs_error_mrad.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_mrad, m.K_hat_y_mrad_dot,
 	                      dip.projection_x_max_K_hat_y_diff, dip.projection_epsilon_K_hat_y_diff,
-	                      m.proj_op_activated_K_hat_y_mrad);
+	                      dip.Gamma_y_diff, m.proj_op_activated_K_hat_y_mrad);
 	projectGainDerivative(s.Theta_hat_mrad, m.Theta_hat_mrad_dot,
 	                      dip.projection_x_max_Theta_hat_diff, dip.projection_epsilon_Theta_hat_diff,
-	                      m.proj_op_activated_Theta_hat_mrad);
+	                      dip.Gamma_Theta_diff, m.proj_op_activated_Theta_hat_mrad);
 
 	// ----------------------------------------------------------------------------- VARIABLE STRUCTURE MRAD
 	// Measured states, measured output and output error
@@ -1165,15 +1204,15 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 
 	// Adaptive laws
 	m.K_hat_y_vs_mrad_dot << -dip.Gamma_y_diff * m.y_measured_vs_mrad * m.obs_error_vs_mrad.transpose();
-	m.Theta_hat_vs_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_vs_mrad * m.obs_error_vs_mrad.transpose();
+	m.Theta_hat_vs_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_vs_mrad * m.obs_error_vs_mrad.transpose();
 
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_mrad, m.K_hat_y_vs_mrad_dot,
 	                      dip.projection_x_max_K_hat_y_diff, dip.projection_epsilon_K_hat_y_diff,
-	                      m.proj_op_activated_K_hat_y_vs_mrad);
+	                      dip.Gamma_y_diff, m.proj_op_activated_K_hat_y_vs_mrad);
 	projectGainDerivative(s.Theta_hat_vs_mrad, m.Theta_hat_vs_mrad_dot,
 	                      dip.projection_x_max_Theta_hat_diff, dip.projection_epsilon_Theta_hat_diff,
-	                      m.proj_op_activated_Theta_hat_vs_mrad);
+	                      dip.Gamma_Theta_diff, m.proj_op_activated_Theta_hat_vs_mrad);
 
 	// ----------------------------------------------------------------------------- 2L MRAD
 	// Measured states, measured output and output error
@@ -1200,7 +1239,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Adaptive laws
 	m.K_hat_y_2l_mrad_dot << -dip.Gamma_y_diff * m.y_measured_2l_mrad
 	                           * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
-	m.Theta_hat_2l_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_2l_mrad
+	m.Theta_hat_2l_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_2l_mrad
 	                             * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
 	m.K_hat_g_y_2l_mrad_dot << -dip.Gamma_g_y_diff * m.obs_error_2l_mrad
 	                             * m.nu_2l_mrad.transpose() * dip.C_diff.transpose();
@@ -1208,13 +1247,13 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_2l_mrad, m.K_hat_y_2l_mrad_dot,
 	                      dip.projection_x_max_K_hat_y_diff, dip.projection_epsilon_K_hat_y_diff,
-	                      m.proj_op_activated_K_hat_y_2l_mrad);
+	                      dip.Gamma_y_diff, m.proj_op_activated_K_hat_y_2l_mrad);
 	projectGainDerivative(s.Theta_hat_2l_mrad, m.Theta_hat_2l_mrad_dot,
 	                      dip.projection_x_max_Theta_hat_diff, dip.projection_epsilon_Theta_hat_diff,
-	                      m.proj_op_activated_Theta_hat_2l_mrad);
+	                      dip.Gamma_Theta_diff, m.proj_op_activated_Theta_hat_2l_mrad);
 	projectGainDerivative(s.K_hat_g_y_2l_mrad, m.K_hat_g_y_2l_mrad_dot,
 	                      dip.projection_x_max_K_hat_g_y_diff, dip.projection_epsilon_K_hat_g_y_diff,
-	                      m.proj_op_activated_K_hat_g_y_2l_mrad);
+	                      dip.Gamma_g_y_diff, m.proj_op_activated_K_hat_g_y_2l_mrad);
 
 	// ----------------------------------------------------------------------------- VARIABLE STRUCTURE 2L MRAD
 	// Measured states, measured output and output error
@@ -1252,7 +1291,7 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Adaptive laws
 	m.K_hat_y_vs_2l_mrad_dot << -dip.Gamma_y_diff * m.y_measured_vs_2l_mrad
 	                              * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
-	m.Theta_hat_vs_2l_mrad_dot << -dip.Gamma_Theta_diff * m.Phi_y_vs_2l_mrad
+	m.Theta_hat_vs_2l_mrad_dot << dip.Gamma_Theta_diff * m.Phi_y_vs_2l_mrad
 	                                * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
 	m.K_hat_g_y_vs_2l_mrad_dot << -dip.Gamma_g_y_diff * m.obs_error_vs_2l_mrad
 	                                * m.nu_vs_2l_mrad.transpose() * dip.C_diff.transpose();
@@ -1260,35 +1299,13 @@ void mrac_observer::differentiate_innerloop(const differentiator_integrated_stat
 	// Projection operator - Ball, always on
 	projectGainDerivative(s.K_hat_y_vs_2l_mrad, m.K_hat_y_vs_2l_mrad_dot,
 	                      dip.projection_x_max_K_hat_y_diff, dip.projection_epsilon_K_hat_y_diff,
-	                      m.proj_op_activated_K_hat_y_vs_2l_mrad);
+	                      dip.Gamma_y_diff, m.proj_op_activated_K_hat_y_vs_2l_mrad);
 	projectGainDerivative(s.Theta_hat_vs_2l_mrad, m.Theta_hat_vs_2l_mrad_dot,
 	                      dip.projection_x_max_Theta_hat_diff, dip.projection_epsilon_Theta_hat_diff,
-	                      m.proj_op_activated_Theta_hat_vs_2l_mrad);
+	                      dip.Gamma_Theta_diff, m.proj_op_activated_Theta_hat_vs_2l_mrad);
 	projectGainDerivative(s.K_hat_g_y_vs_2l_mrad, m.K_hat_g_y_vs_2l_mrad_dot,
 	                      dip.projection_x_max_K_hat_g_y_diff, dip.projection_epsilon_K_hat_g_y_diff,
-	                      m.proj_op_activated_K_hat_g_y_vs_2l_mrad);
-}
-
-// Function to unwrap the yaw angle incrementally: each step adds the wrapped increment to the previous unwrapped yaw
-double mrac_observer::unwrapPsiSimple(double psi_wrapped, SimplePsiUnwrapState &state)
-{
-	// First sample: pass it through
-	if (!state.initialized) {
-		state.prevUnwrapped = psi_wrapped;
-		state.initialized = true;
-		return psi_wrapped;
-	}
-
-	// Bring the increment into [-pi, pi]
-	double dp = psi_wrapped - state.prevUnwrapped;
-	if (dp > M_PI) {
-		dp -= 2.0 * M_PI;
-	} else if (dp < -M_PI) {
-		dp += 2.0 * M_PI;
-	}
-
-	state.prevUnwrapped += dp;
-	return state.prevUnwrapped;
+	                      dip.Gamma_g_y_diff, m.proj_op_activated_K_hat_g_y_vs_2l_mrad);
 }
 
 // Function to print to terminal during runtime

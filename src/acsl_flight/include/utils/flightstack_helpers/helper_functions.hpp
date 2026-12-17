@@ -67,6 +67,7 @@
 #include <continuous_lyapunov_equation.hpp>
 #include <tuple>
 #include <optional>
+#include "message_helpers.hpp"
 
 using namespace Eigen;
 namespace bph = boost::placeholders; // Use the correct namespace
@@ -188,11 +189,50 @@ namespace _utilities_
         return continuous_error;
     }
 
+    // State of the incremental angle unwrapping: the last unwrapped angle
+    struct AngleUnwrapState
+    {
+        double prev_unwrapped = 0.0;                    // Last unwrapped angle
+        bool initialized = false;                       // False until the first sample
+    };
+
+    // Unwraps an angle given in [-pi, pi] into a continuous signal, for any number of turns: each step adds the
+    // shortest increment, in [-pi, pi], from the previous unwrapped angle
+    // Example usage : double psi_continuous = unwrapAngle(psi, psi_unwrap_state);
+    inline double unwrapAngle(const double angle_wrapped, AngleUnwrapState& state)
+    {
+        // First sample: pass it through
+        if (!state.initialized) {
+            state.prev_unwrapped = angle_wrapped;
+            state.initialized = true;
+            return angle_wrapped;
+        }
+
+        state.prev_unwrapped += std::remainder(angle_wrapped - state.prev_unwrapped, 2.0 * M_PI);
+        return state.prev_unwrapped;
+    }
+
+    // Stops the flight stack if a JSON matrix is not exactly rows x cols, so a wrong size is not silently cut
+    inline void checkJsonMatrixShape(const nlohmann::json& jsonMatrix, const int rows, const int cols)
+    {
+        bool shape_ok = jsonMatrix.is_array() && jsonMatrix.size() == static_cast<std::size_t>(rows);
+        for (int i = 0; shape_ok && i < rows; ++i) {
+            shape_ok = jsonMatrix[i].is_array() && jsonMatrix[i].size() == static_cast<std::size_t>(cols);
+        }
+        if (!shape_ok) {
+            const std::size_t got_cols = (jsonMatrix.is_array() && !jsonMatrix.empty() && jsonMatrix[0].is_array())
+                                         ? jsonMatrix[0].size() : 0;
+            _flightstack_::FLIGHTSTACK_FATAL(_flightstack_::MsgSource::PARAMS, "Gain matrix must be", rows, "x", cols, "but the file has",
+                              jsonMatrix.size(), "x", got_cols);
+        }
+    }
+
     // Helper function to extract matrices from json files.
     // Example usage : Eigen::Matrix<double, 3, 3> matrix3x3_double = jsonToMatrix<double, 3, 3>(jsonMatrix);
     // Example usage : Eigen::Matrix<float, 4, 4> matrix4x4_float = jsonToMatrix<float, 4, 4>(jsonMatrix);
     template<typename Scalar, int Rows, int Cols>
     inline Eigen::Matrix<Scalar, Rows, Cols> jsonToMatrix(const nlohmann::json& jsonMatrix) {
+        checkJsonMatrixShape(jsonMatrix, Rows, Cols);
         Eigen::Matrix<Scalar, Rows, Cols> matrix;
         for (int i = 0; i < Rows; ++i) {
             for (int j = 0; j < Cols; ++j) {
@@ -208,6 +248,8 @@ namespace _utilities_
     template<typename Scalar, int Rows, int Cols>
     inline Eigen::Matrix<Scalar, Rows, Cols> jsonToScaledMatrix(const nlohmann::json& jsonMatrix) {
         
+        checkJsonMatrixShape(jsonMatrix["matrix"], Rows, Cols);
+
         // Extract the scaling coefficient
         Scalar scaling_coef = jsonMatrix["scaling_coef"];
 
@@ -571,6 +613,7 @@ namespace _utilities_
     // Example usage: Eigen::MatrixXd Q = jsonToScaledMatrixXd(j["COST"]["Q_diagonal"], 1, 12);
     inline Eigen::MatrixXd jsonToScaledMatrixXd(const nlohmann::json& jsonMatrix, int rows, int cols)
     {
+        checkJsonMatrixShape(jsonMatrix["matrix"], rows, cols);
         double scaling_coef = jsonMatrix["scaling_coef"];
         const auto& arr = jsonMatrix["matrix"];
         Eigen::MatrixXd matrix(rows, cols);

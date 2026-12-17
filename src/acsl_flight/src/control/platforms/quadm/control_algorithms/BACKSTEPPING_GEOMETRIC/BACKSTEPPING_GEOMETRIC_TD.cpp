@@ -49,6 +49,7 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 */
 
 #include "BACKSTEPPING_GEOMETRIC_TD.hpp"
+#include "control_law_helpers.hpp"
 
 namespace _quadm_{
 namespace _backstepping_geometric_{
@@ -73,14 +74,19 @@ Eigen::Vector3d vee(const Eigen::Matrix3d& S)
 
 Eigen::Vector3d so3LogVee(const Eigen::Matrix3d& R)
 {
-    const double c = std::clamp(0.5 * (R.trace() - 1.0), -1.0, 1.0);
-    const double theta = std::acos(c);
-
-    if (theta < 1e-8) {
-        return vee(0.5 * (R - R.transpose()));
+    // R must be a rotation matrix. Select the principal quaternion hemisphere.
+    Eigen::Quaterniond q(R);
+    if (q.w() < 0.0) {
+        q.coeffs() *= -1.0;
     }
-
-    return (theta / (2.0 * std::sin(theta))) * vee(R - R.transpose());
+    const double vector_norm = q.vec().norm();
+    // Near identity, use the finite small-angle limit instead of dividing by the vector norm.
+    if (vector_norm < 1e-8) {
+        return (2.0 / q.w()) * q.vec();
+    }
+    // atan2 remains finite at pi; the principal axis is still nonunique at an exact half-turn.
+    const double theta = 2.0 * std::atan2(vector_norm, q.w());
+    return (theta / vector_norm) * q.vec();
 }
 
 // Inverse of the right Jacobian of SO(3). Q_dot = Q * skew(w), so d/dt Log(Q) = Jr^-1(Log(Q)) * w.
@@ -109,39 +115,14 @@ backstepping_geometric::backstepping_geometric(flight_params* p, const std::stri
 
 	// Initial Conditions 
 	init();
-	
+
+	// Check the gain conditions of the stability argument
+	validateGains();
 }
 
 // Destructor 
 backstepping_geometric::~backstepping_geometric() {
 	// Destructor implementation
-}
-
-// Incrementally unwrap yaw by removing ±2*pi jumps in the difference.
-double backstepping_geometric::unwrapPsiSimple(double psi_wrapped, ::_quadm_::_backstepping_geometric_::SimplePsiUnwrapState &state)
-{
-    constexpr double pi    = M_PI;
-    constexpr double twoPi = 2.0 * M_PI;
-
-    // First sample: just pass through
-    if (!state.initialized) {
-        state.prevUnwrapped = psi_wrapped;
-        state.initialized   = true;
-        return psi_wrapped;
-    }
-
-    double dp = psi_wrapped - state.prevUnwrapped;
-
-    // Bring the increment into [-pi, pi]
-    if (dp > pi) {
-        dp -= twoPi;
-    } else if (dp < -pi) {
-        dp += twoPi;
-    }
-
-    double psi_unwrapped = state.prevUnwrapped + dp;
-    state.prevUnwrapped  = psi_unwrapped;
-    return psi_unwrapped;
 }
 
 // Implementing virtual functions from controller_base
@@ -202,26 +183,87 @@ void backstepping_geometric::read_params(const std::string& jsonFile) {
   cip.s_max = j["BACKSTEPPING"]["s_max"];
   cip.M_constraint = jsonToScaledMatrix<double, 3, 3>(j["BACKSTEPPING"]["M_constraint"]);
 
-  if (cip.robust_mu < 0.0) {
-    throw std::invalid_argument("BACKSTEPPING.robust_mu must be nonnegative.");
-  }
-  if (cip.projection_x_max_Theta_rotational < 0.0
-      || cip.projection_epsilon_Theta_rotational <= 0.0) {
-    throw std::invalid_argument(
-        "The rotational robust projection requires x_max >= 0 and epsilon > 0.");
-  }
-  if (cip.use_constraint) {
-    if (cip.s_max <= 0.0
-        || !cip.M_constraint.isDiagonal()
-        || (cip.M_constraint.diagonal().array() <= 0.0).any()) {
-      throw std::invalid_argument(
-          "The backstepping constraint requires s_max > 0 and diagonal M > 0.");
-    }
-  }
-
 }
 
 // Implementing virtual functions from controller_base
+/*
+  Check the gain conditions of the backstepping stability argument. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void backstepping_geometric::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "Backstepping gain check failed:";
+  bool all_passed = true;
+
+  // Translational loop: baseline, reference model and Lyapunov weight
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_refmod_tran, cip.Ki_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
+
+  for (int i = 0; i < 3; ++i) {
+    const std::string axis = "(axis " + std::to_string(i) + ")";
+    const double kp = cip.Kp_tran(i, i), kd = cip.Kd_tran(i, i), ki = cip.Ki_tran(i, i);
+
+    // Lyapunov function with the integral state, P_a = [Ki D, Ki F, 0; Ki F, D Kd + F Kp, D; 0, D, F], where D and F
+    // are the position-velocity and velocity-velocity entries of P_tran. P_a > 0, D Kp > F Ki and F Kd > D make the
+    // adaptive multiplier e^T P_tran B_tran valid together with the integral feedback.
+    const double D = cip.P_tran(i, i + 3), F = cip.P_tran(i + 3, i + 3);
+    Matrix3d P_a;
+    P_a << ki * D, ki * F,          0.0,
+           ki * F, D * kd + F * kp, D,
+           0.0,    D,               F;
+    all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(P_a), failed, "P_a must be positive definite (needs Ki > 0)", axis);
+    all_passed &= FLIGHTSTACK_REQUIRE(source, D * kp > F * ki, failed, "needs D * Kp > F * Ki", axis);
+    all_passed &= FLIGHTSTACK_REQUIRE(source, F * kd > D, failed, "needs F * Kd > D", axis);
+  }
+
+  // Rotational loop: attitude potential 0.5 phi^T KP phi, virtual rate alpha = Q^T Omega_d - kappa phi, and
+  // rate-error damping KD + sym(J^-1 K) with the nominal inertia
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_att), failed, "KP_rotational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.kappa_backstepping > 0.0, failed, "kappa must be positive");
+  const Matrix3d inertia_inverse_K = inertia_matrix_q.inverse() * cip.K_backstepping;
+  all_passed &= FLIGHTSTACK_REQUIRE(source,
+      isPositiveDefinite(cip.Kd_att + 0.5 * (inertia_inverse_K + inertia_inverse_K.transpose())),
+      failed, "KD_rotational + sym(J^-1 K) must be positive definite");
+
+  // Adaptive rates
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_tran), failed, "Gamma_x_translational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_tran), failed, "Gamma_r_translational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_translational must be positive definite");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_adap), failed, "Gamma_adap must be positive definite");
+
+  // e-modification, dead zone and projection
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.robust_mu >= 0.0, failed, "robust_mu must be nonnegative");
+
+  // Command filters: the filter computes -A^-1 B
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_mu), failed, "A_filter_mu must be Hurwitz");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_omega_d), failed, "A_filter_omega_d must be Hurwitz");
+
+  // Barrier constraint: the proof assumes a scalar metric, M = m_c * I with m_c > 0
+  if (cip.use_constraint) {
+    all_passed &= FLIGHTSTACK_REQUIRE(source,
+        cip.s_max > 0.0 && cip.M_constraint(0, 0) > 0.0
+        && cip.M_constraint.isApprox(cip.M_constraint(0, 0) * Matrix3d::Identity()),
+        failed, "the constraint needs s_max > 0 and M = m_c * I with m_c > 0");
+  }
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "Backstepping gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "Backstepping gain checks passed");
+}
+
 void backstepping_geometric::init() {
 
   // Set the inital conditions
@@ -260,24 +302,24 @@ void backstepping_geometric::init() {
 }
 
 // Function to update all the states
-void backstepping_geometric::update(double time,
-                            double x,
-                            double y,
-                            double z,
-                            double vx,
-                            double vy,
-                            double vz,
-                            double q0,
-                            double q1,
-                            double q2,
-                            double q3,
-                            double roll,
-                            double pitch,
-                            double yaw,
-                            double w_x,
-                            double w_y,
-                            double w_z)
-{
+void backstepping_geometric::update([[maybe_unused]] double time,
+                                    [[maybe_unused]] double x,
+                                    [[maybe_unused]] double y,
+                                    [[maybe_unused]] double z,
+                                    [[maybe_unused]] double vx,
+                                    [[maybe_unused]] double vy,
+                                    [[maybe_unused]] double vz,
+                                    [[maybe_unused]] double q0,
+                                    [[maybe_unused]] double q1,
+                                    [[maybe_unused]] double q2,
+                                    [[maybe_unused]] double q3,
+                                    [[maybe_unused]] double roll,
+                                    [[maybe_unused]] double pitch,
+                                    [[maybe_unused]] double yaw,
+                                    [[maybe_unused]] double w_x,
+                                    [[maybe_unused]] double w_y,
+                                    [[maybe_unused]] double w_z)
+        {
 
   // 1. Assign all the states ----------------------------------------------------
   cim.t = time;
@@ -305,7 +347,6 @@ void backstepping_geometric::update(double time,
   cim.r_dot_user = ud.getUserDefinedVelocity();
   cim.r_ddot_user = ud.getUserDefinedAcceleration();  
   cim.psi_user = ud.getUserDefinedYaw();
-  cim.psi_user_unwrapped = unwrapPsiSimple(cim.psi_user, this->psiState);
   cim.psi_dot_user = ud.getUserDefinedYawRate();
 
   // 3. Capture the time before the execution of the controller ------------------
@@ -394,11 +435,9 @@ void backstepping_geometric::compute_translational_control_in_I()
                                   + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
                                   - MASS * G * e3_basis;                       // Weight Dynamic inversion term
 
-  // Outer loop regressor (aerodynamic drag term)
-  // Compute velocity in body frame J: v_J = R_ij * v_I
-  Matrix<double, 3, 1> v_J = cim.Rij * cim.x_tran_vel;
-  double v_J_norm = v_J.norm();
-  cim.outer_loop_regressor << -0.5 * v_J * v_J_norm;
+  // Outer loop regressor (aerodynamic drag term), in the inertial frame like the force it corrects
+  double v_I_norm = cim.x_tran_vel.norm();
+  cim.outer_loop_regressor << -0.5 * cim.x_tran_vel * v_I_norm;
                                   
   // Compute the augmented regressor vector
   cim.augmented_outer_loop_regressor << cim.mu_tran_baseline,
@@ -440,7 +479,8 @@ void backstepping_geometric::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_x_tran, 
                               cim.K_hat_x_tran_dot,
                               cip.projection_x_max_x_translational,
-                              cip.projection_epsilon_x_translational);
+                              cip.projection_epsilon_x_translational,
+                              cip.Gamma_x_tran);
 
   cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
   cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -450,7 +490,8 @@ void backstepping_geometric::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.K_hat_r_tran,
                               cim.K_hat_r_tran_dot,
                               cip.projection_x_max_r_translational,
-                              cip.projection_epsilon_r_translational);
+                              cip.projection_epsilon_r_translational,
+                              cip.Gamma_r_tran);
 
   cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
   cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;															 
@@ -460,7 +501,8 @@ void backstepping_geometric::compute_translational_control_in_I()
       _ball_::projectionMatrix(csm.Theta_hat_tran,
                               cim.Theta_hat_tran_dot,
                               cip.projection_x_max_Theta_translational,
-                              cip.projection_epsilon_Theta_translational);
+                              cip.projection_epsilon_Theta_translational,
+                              cip.Gamma_Theta_tran);
 
   cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
   cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -643,7 +685,8 @@ void backstepping_geometric::compute_rotational_control()
             cim.log_Q_vee,
             cip.robust_mu,
             cip.projection_x_max_Theta_rotational,
-            cip.projection_epsilon_Theta_rotational);
+            cip.projection_epsilon_Theta_rotational,
+            cip.Gamma_adap);
 
     cim.Theta_hat_rot_dot = projection_output.projected_matrix;
     cim.proj_op_activated_Theta_hat_rotational = projection_output.projection_operator_activated;

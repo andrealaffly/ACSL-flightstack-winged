@@ -321,23 +321,23 @@ void nmpc_hybrid::init(){
 
 // Update function for the controller
 //   - Called by the simulator before run() with the latest measured state.
-void nmpc_hybrid::update(double time,
-                         double x,
-                         double y,
-                         double z,
-                         double vx,
-                         double vy,
-                         double vz,
-                         double q0,
-                         double q1,
-                         double q2,
-                         double q3,
-                         double roll,
-                         double pitch,
-                         double yaw,
-                         double w_x,
-                         double w_y,
-                         double w_z)
+void nmpc_hybrid::update([[maybe_unused]] double time,
+                         [[maybe_unused]] double x,
+                         [[maybe_unused]] double y,
+                         [[maybe_unused]] double z,
+                         [[maybe_unused]] double vx,
+                         [[maybe_unused]] double vy,
+                         [[maybe_unused]] double vz,
+                         [[maybe_unused]] double q0,
+                         [[maybe_unused]] double q1,
+                         [[maybe_unused]] double q2,
+                         [[maybe_unused]] double q3,
+                         [[maybe_unused]] double roll,
+                         [[maybe_unused]] double pitch,
+                         [[maybe_unused]] double yaw,
+                         [[maybe_unused]] double w_x,
+                         [[maybe_unused]] double w_y,
+                         [[maybe_unused]] double w_z)
 {
     // 1. Assign all the states ----------------------------------------------------
     cim.t = time;
@@ -406,7 +406,7 @@ void nmpc_hybrid::assign_from_rk4()
 }
 
 // Model function for integration
-void nmpc_hybrid::model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, double t)
+void nmpc_hybrid::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, [[maybe_unused]] const double t)
 {
     // Running position in the rk4 array (must follow the same order as assign_from_rk4())
     int index = 0;
@@ -858,7 +858,8 @@ void nmpc_hybrid::compute_translational_control_in_I()
         _ball_::projectionMatrix(csm.K_hat_x_tran,
                                                                     cim.K_hat_x_tran_dot,
                                                                     cip.projection_x_max_x_translational,
-                                                                    cip.projection_epsilon_x_translational);
+                                                                    cip.projection_epsilon_x_translational,
+                                                                    cip.Gamma_x_tran);
 
     cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
     cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
@@ -868,7 +869,8 @@ void nmpc_hybrid::compute_translational_control_in_I()
         _ball_::projectionMatrix(csm.K_hat_r_tran,
                                                                     cim.K_hat_r_tran_dot,
                                                                     cip.projection_x_max_r_translational,
-                                                                    cip.projection_epsilon_r_translational);
+                                                                    cip.projection_epsilon_r_translational,
+                                                                    cip.Gamma_r_tran);
 
     cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
     cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;
@@ -878,7 +880,8 @@ void nmpc_hybrid::compute_translational_control_in_I()
         _ball_::projectionMatrix(csm.Theta_hat_tran,
                                                                     cim.Theta_hat_tran_dot,
                                                                     cip.projection_x_max_Theta_translational,
-                                                                    cip.projection_epsilon_Theta_translational);
+                                                                    cip.projection_epsilon_Theta_translational,
+                                                                    cip.Gamma_Theta_tran);
 
     cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
     cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
@@ -1075,9 +1078,9 @@ void nmpc_hybrid::compute_inner_reference_horizon()
     {
         // Filtered force and heading at t_j
         Eigen::Vector3d mu_filtered;
-        mu_filtered << cip.C_filter_mu_lowpass * x_filter,
-                       cip.C_filter_mu_lowpass * y_filter,
-                       cip.C_filter_mu_lowpass * z_filter;
+        mu_filtered << (cip.C_filter_mu_lowpass * x_filter).value(),
+                       (cip.C_filter_mu_lowpass * y_filter).value(),
+                       (cip.C_filter_mu_lowpass * z_filter).value();
         const double psi_j = cim.psi_user + cim.psi_dot_user * j * dt;
 
         inm.X_ref[j].R = compute_R_d_from_force(mu_filtered, psi_j);
@@ -1450,7 +1453,8 @@ void nmpc_hybrid::compute_rotational_control()
         _ball_::projectionMatrix(csm.K_hat_x_rot,
                                                                     cim.K_hat_x_rot_dot,
                                                                     cip.projection_x_max_x_rotational,
-                                                                    cip.projection_epsilon_x_rotational);
+                                                                    cip.projection_epsilon_x_rotational,
+                                                                    cip.Gamma_x_rot);
 
     cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
     cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
@@ -1460,7 +1464,8 @@ void nmpc_hybrid::compute_rotational_control()
         _ball_::projectionMatrix(csm.K_hat_r_rot,
                                                                     cim.K_hat_r_rot_dot,
                                                                     cip.projection_x_max_r_rotational,
-                                                                    cip.projection_epsilon_r_rotational);
+                                                                    cip.projection_epsilon_r_rotational,
+                                                                    cip.Gamma_r_rot);
 
     cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
     cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
@@ -1470,7 +1475,8 @@ void nmpc_hybrid::compute_rotational_control()
         _ball_::projectionMatrix(csm.Theta_hat_rot,
                                                                     cim.Theta_hat_rot_dot,
                                                                     cip.projection_x_max_Theta_rotational,
-                                                                    cip.projection_epsilon_Theta_rotational);
+                                                                    cip.projection_epsilon_Theta_rotational,
+                                                                    cip.Gamma_Theta_rot);
 
     cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
     cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;

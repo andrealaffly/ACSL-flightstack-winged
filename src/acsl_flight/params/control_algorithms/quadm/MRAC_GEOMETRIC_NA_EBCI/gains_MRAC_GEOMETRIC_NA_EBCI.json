@@ -245,7 +245,7 @@
   "EBCI": {
     "use_error_bounding_control_input": true,
     "xi_bar_d_tran":    20.0,
-    "lambda_bar_tran":  1.0,
+    "lambda_bar_tran":  0.775,
     "delta_ebci_tran":  1e-5,
     "xi_bar_d_rot":     10.0,
     "lambda_bar_rot":   1.0,

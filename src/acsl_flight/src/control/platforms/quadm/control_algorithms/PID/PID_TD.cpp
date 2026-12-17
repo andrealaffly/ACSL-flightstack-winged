@@ -32,6 +32,16 @@
  * Description: PID for the quadm. Inherts the class controller_base
  *              for the basic functionality that is to be used for all 
  *              control algorithms.
+ *
+ * Notes:       The rotational law uses the Euler-angle acceleration command
+ *              directly as the body angular acceleration, so the torque law
+ *              does not use the Euler-rate map. This is exact for roll at any
+ *              attitude and for pitch when roll is small, which covers the
+ *              manoeuvres flown (pitch to -65 deg flew well). It is
+ *              approximate only when axes are combined, such as a yaw command
+ *              at large pitch, and the feedback absorbs that. The +-90 deg
+ *              pitch limit comes from the Euler-rate conversion of the body
+ *              rates.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -60,6 +70,9 @@ pid::pid(flight_params* p, const std::string & controller_log_dir_) :
     
     // Reading in the parameters
     read_params("./src/acsl_flight/params/control_algorithms/quadm/PID/gains_PID.json");
+
+    // Check the gain conditions this controller relies on, before init() uses them
+    validateGains();
 
     // Initial Conditions
     init();    
@@ -107,24 +120,46 @@ void pid::init(){
     zeros.fill(0.0);
 }
 
+/*
+  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
+  Every failed condition is reported, then the flight stack stops.
+*/
+void pid::validateGains() const
+{
+  using namespace _gain_checks_;
+  const MsgSource source = MsgSource::CONTROL;
+  // Failure message prefix, printed before each failed gain condition
+  const std::string failed = "PID gain check failed:";
+  bool all_passed = true;
 
-void pid::update(double time, 
-                 double x,
-                 double y,
-                 double z,
-                 double vx,
-                 double vy,
-                 double vz,
-                 double q0,
-                 double q1,
-                 double q2,
-                 double q3,
-                 double roll,
-                 double pitch,
-                 double yaw,
-                 double w_x,
-                 double w_y,
-                 double w_z)                                           
+  // Baseline PID loops
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_rot, cip.Ki_rot, cip.Kd_rot), failed, "rotational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
+
+  if (!all_passed) {
+    FLIGHTSTACK_FATAL(source, "PID gains are invalid; see the errors above");
+  }
+  FLIGHTSTACK_INFO(source, "PID gain checks passed");
+}
+
+
+void pid::update([[maybe_unused]] double time, 
+                 [[maybe_unused]] double x,
+                 [[maybe_unused]] double y,
+                 [[maybe_unused]] double z,
+                 [[maybe_unused]] double vx,
+                 [[maybe_unused]] double vy,
+                 [[maybe_unused]] double vz,
+                 [[maybe_unused]] double q0,
+                 [[maybe_unused]] double q1,
+                 [[maybe_unused]] double q2,
+                 [[maybe_unused]] double q3,
+                 [[maybe_unused]] double roll,
+                 [[maybe_unused]] double pitch,
+                 [[maybe_unused]] double yaw,
+                 [[maybe_unused]] double w_x,
+                 [[maybe_unused]] double w_y,
+                 [[maybe_unused]] double w_z)                                           
 {   
     // 1. Assign all the states ----------------------------------------------------
     cim.t = time;

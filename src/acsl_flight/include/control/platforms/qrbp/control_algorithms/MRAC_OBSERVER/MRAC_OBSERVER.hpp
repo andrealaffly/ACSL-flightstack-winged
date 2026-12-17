@@ -39,6 +39,14 @@
  *              that estimate the Euler angle rates from the measured Euler
  *              angles. Their estimates are logged and do not enter the
  *              control law.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
+ *              The inverse map is used only to log the Euler-angle rates.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -70,7 +78,7 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 202
+#define NSI 148
 
 // Define the number of observer (138) and differentiator (129) states, integrated separately from the controller
 #define NSE 267
@@ -121,6 +129,7 @@ class mrac_observer : public controller_base
         // Implementing functions from controller_base
         void read_params(const std::string& jsonFile);
         void init();
+        void validateGains() const;
 
         // Piecewise polynomial trajectory object
         piecewise_polynomial_trajectory ud;
@@ -183,7 +192,7 @@ class mrac_observer : public controller_base
         differentiator_integrated_state_members dsm;
 
         // Yaw unwrapping state for the differentiators
-        SimplePsiUnwrapState psiState;
+        AngleUnwrapState psiState;
 
         // True once the observer and differentiator states start at the measured states
         bool estimators_initialized = false;
@@ -226,8 +235,6 @@ class mrac_observer : public controller_base
         void pack_estimator_states(observer_integrated_state_members& o, differentiator_integrated_state_members& d,
                                    rk4_array<double, NSE>& y);
 
-        // Function to unwrap the yaw angle incrementally
-        double unwrapPsiSimple(double psi_wrapped, SimplePsiUnwrapState &state);
 
         // Assign the values from rk4 to controller internal members
         void assign_from_rk4();

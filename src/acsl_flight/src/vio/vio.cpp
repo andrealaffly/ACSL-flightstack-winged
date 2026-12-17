@@ -89,9 +89,9 @@ void VioT265Node::logInitHeaders() {
 			<< "VIO Angular velocity x [rad/s], "
 			<< "VIO Angular velocity y [rad/s], "
 			<< "VIO Angular velocity z [rad/s], "
-			<< "VIO Angular acceleration x [rad/s], "
-			<< "VIO Angular acceleration y [rad/s], "
-			<< "VIO Angular acceleration z [rad/s], "
+			<< "VIO Angular acceleration x [rad/s^2], "
+			<< "VIO Angular acceleration y [rad/s^2], "
+			<< "VIO Angular acceleration z [rad/s^2], "
 			<< "VIO pose confidence level [-], "
 			<< "VIO map confidence level [-], ";
 

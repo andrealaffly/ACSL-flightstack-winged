@@ -89,7 +89,7 @@ struct controller_internal_paramters
     // Translational Adaptive gains
     Matrix<double, 6, 6> Gamma_x_tran;
     Matrix<double, 3, 3> Gamma_r_tran;
-    Matrix<double, 30, 30> Gamma_Theta_tran;
+    Matrix<double, 12, 12> Gamma_Theta_tran;
 
     // Translational parameters Lyapunov equation
     Matrix<double, 6, 6> Q_tran;
@@ -186,7 +186,7 @@ struct controller_integrated_state_members
     Matrix<double, 3, 3> K_hat_r_tran;
 
     // Translational Adaptive gains for Theta
-    Matrix<double, 30, 3> Theta_hat_tran;
+    Matrix<double, 12, 3> Theta_hat_tran;
 
     // Integral error between the angular velocity reference model and the desired angular velocity
 	Matrix<double, 3, 1> e_rot_omega_ref_I;
@@ -254,11 +254,11 @@ struct controller_internal_members
     Matrix<double, 3, 3> K_hat_r_tran_dot;
 
     // Translational Adaptive gains for Theta for integration
-    Matrix<double, 30, 3> Theta_hat_tran_dot;
+    Matrix<double, 12, 3> Theta_hat_tran_dot;
 
     // Translational regressor vector
-    Matrix<double, 27, 1> outer_loop_regressor;
-    Matrix<double, 30, 1> augmented_outer_loop_regressor;
+    Matrix<double, 9, 1> outer_loop_regressor;
+    Matrix<double, 12, 1> augmented_outer_loop_regressor;
 
     // Translational error
     Matrix<double, 6, 1> e_tran;
@@ -618,13 +618,6 @@ struct differentiator_internal_members
     bool proj_op_activated_K_hat_y_vs_2l_mrad;          // Projection operator activation - VS 2L MRAD
     bool proj_op_activated_Theta_hat_vs_2l_mrad;        // Projection operator activation - VS 2L MRAD
     bool proj_op_activated_K_hat_g_y_vs_2l_mrad;        // Projection operator activation - VS 2L MRAD
-};
-
-// State for the incremental yaw unwrapping used by the differentiators
-struct SimplePsiUnwrapState
-{
-    double prevUnwrapped = 0.0;                         // Last unwrapped yaw
-    bool initialized = false;                           // False until the first yaw sample
 };
 
 

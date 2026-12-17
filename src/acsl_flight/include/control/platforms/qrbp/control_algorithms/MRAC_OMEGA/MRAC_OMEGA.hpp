@@ -32,6 +32,13 @@
  * Description: MRAC with angular veocities for the QRBP. Inherits 
  *              controller_base class for the basic functionality 
  *              that is to be used for all control algorithms.
+ *
+ * Notes:       The rotational law runs on body angular rates. The desired
+ *              Euler-angle rates are mapped to body rates with the Euler-rate
+ *              map, which has no singularity, so the law never inverts it.
+ *              The Euler-angle error is used directly as a body-axis
+ *              proportional term; this is exact for small attitude errors,
+ *              and the feedback absorbs the difference for larger ones.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -64,7 +71,7 @@ using namespace _piecewise_polynomial_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
-#define NSI 202                 
+#define NSI 148
 
 namespace _qrbp_{
 namespace _mrac_omega_{
@@ -112,6 +119,7 @@ class mrac_omega : public controller_base
 		// Implementing functions from controller_base
 		void read_params(const std::string& jsonFile);
 		void init();
+		void validateGains() const;
 
 		// Piecewise polynomial trajectory object
 		piecewise_polynomial_trajectory ud;

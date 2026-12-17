@@ -38,7 +38,7 @@
  *              Start order does not matter: this node waits passively; the simulator does not step its physics
  *              until the handshake is accepted, so simulation time starts at 0 on the first Step.
  *              One simulation run per flightstack run: a new handshake is refused once stepping has started.
- *              Never publishes to /fmu/in/* : no PX4, no arming, no wall timer. The simulator owns the clock.
+ *              Never publishes to the /fmu/in topics: no PX4, no arming, no wall timer. The simulator owns the clock.
  *
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/

@@ -32,6 +32,16 @@
  * Description: PID for the ros test drone. Inherits controller_base class
  *              for the basic functionality that is to be used for all 
  *              control algorithms.
+ *
+ * Notes:       The rotational law uses the Euler-angle acceleration command
+ *              directly as the body angular acceleration, so the torque law
+ *              does not use the Euler-rate map. This is exact for roll at any
+ *              attitude and for pitch when roll is small, which covers the
+ *              manoeuvres flown (pitch to -65 deg flew well). It is
+ *              approximate only when axes are combined, such as a yaw command
+ *              at large pitch, and the feedback absorbs that. The +-90 deg
+ *              pitch limit comes from the Euler-rate conversion of the body
+ *              rates.
  * 
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -108,6 +118,7 @@ class pid : public controller_base
     // Implementing functions from controller_base
     void read_params(const std::string& jsonFile); 
     void init();
+    void validateGains() const;
 
     // Piecewise polynomial trajectory object
     piecewise_polynomial_trajectory ud;

@@ -144,6 +144,16 @@ inline void FLIGHTSTACK_ERROR(MsgSource source, const Parts&... parts)
     RCLCPP_ERROR(flightstackLogger(source), "%s", joinMessage(parts...).c_str());
 }
 
+// Logs an error message when the condition is false, and returns the condition
+template <typename... Parts>
+inline bool FLIGHTSTACK_REQUIRE(MsgSource source, const bool condition, const Parts&... parts)
+{
+    if (!condition) {
+        FLIGHTSTACK_ERROR(source, parts...);
+    }
+    return condition;
+}
+
 // Fatal error: logs the message and terminates the program
 template <typename... Parts>
 [[noreturn]] inline void FLIGHTSTACK_FATAL(MsgSource source, const Parts&... parts)
