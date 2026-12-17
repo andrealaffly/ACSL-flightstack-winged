@@ -401,11 +401,9 @@ void mrac_geometric::compute_translational_control_in_I()
                                   + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
                                   - MASS * G * e3_basis;                       // Weight Dynamic inversion term
 
-  // Outer loop regressor (aerodynamic drag term)
-  // Compute velocity in body frame J: v_J = R_ij * v_I
-  Matrix<double, 3, 1> v_J = cim.Rij * cim.x_tran_vel;
-  double v_J_norm = v_J.norm();
-  cim.outer_loop_regressor << -0.5 * v_J * v_J_norm;
+  // Outer loop regressor (aerodynamic drag term), in the inertial frame like the force it corrects
+  double v_I_norm = cim.x_tran_vel.norm();
+  cim.outer_loop_regressor << -0.5 * cim.x_tran_vel * v_I_norm;
                                   
   // Compute the augmented regressor vector
   cim.augmented_outer_loop_regressor << cim.mu_tran_baseline,
