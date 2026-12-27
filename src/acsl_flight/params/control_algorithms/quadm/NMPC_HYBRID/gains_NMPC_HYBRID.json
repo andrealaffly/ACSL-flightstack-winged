@@ -1,23 +1,46 @@
 {
+"OUTER_PID": {
+    "KP_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [4.4, 0.0, 0.0],
+        [0.0, 4.9, 0.0],
+        [0.0, 0.0, 8.3]
+      ]
+    },
+    "KI_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [0.72, 0.0, 0.0],
+        [0.0, 0.72, 0.0],
+        [0.0, 0.0, 2.5]
+      ]
+    },
+    "KD_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [2.9, 0.0, 0.0],
+        [0.0, 2.9, 0.0],
+        [0.0, 0.0, 3.9]
+      ]
+    },
+    "integral_force_max": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [2.0, 2.0, 2.0]
+      ]
+    }
+  },
 "OUTER_NMPC": {
-    "dt": 0.02,
     "max_iterations": 2,
     "line_search_steps": 6,
-    "regularization": 1e-6,
     "thrust_min": 1.2,
     "thrust_max": 60.0,
     "tilt_max_deg": 35.0,
-    "terminal_cost_from_lqr": true,
     "Q_diagonal": {
       "scaling_coef": 1.0,
       "matrix": [
-        [56.90, 69.87, 197.89,   8.853, 8.188, 14.92]
-      ]
-    },
-    "Qf_diagonal": {
-      "scaling_coef": 10.0,
-      "matrix": [
-        [56.90, 69.87, 197.89,   8.853, 8.188, 14.92]
+        [56.9, 69.87, 197.89, 8.853, 8.188, 14.92]
       ]
     },
     "R_diagonal": {
@@ -25,24 +48,53 @@
       "matrix": [
         [0.1, 0.1, 0.1]
       ]
+    },
+    "S_diagonal": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [1.0, 1.0, 1.0]
+      ]
+    }
+  },
+"INNER_PID": {
+    "KP_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [33.0, 0.0, 0.0],
+        [0.0, 31.0, 0.0],
+        [0.0, 0.0, 18.0]
+      ]
+    },
+    "KI_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [22.0, 0.0, 0.0],
+        [0.0, 32.0, 0.0],
+        [0.0, 0.0, 10.0]
+      ]
+    },
+    "KD_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [10.2, 0.0, 0.0],
+        [0.0, 10.2, 0.0],
+        [0.0, 0.0, 8.9]
+      ]
+    },
+    "integral_torque_max": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [0.25, 0.25, 0.05]
+      ]
     }
   },
 "INNER_NMPC": {
-    "dt": 0.005,
     "max_iterations": 2,
     "line_search_steps": 6,
-    "regularization": 1e-6,
-    "terminal_cost_from_lqr": true,
     "Q_diagonal": {
       "scaling_coef": 1.0,
       "matrix": [
-        [11.01, 8.847, 8.390,   0.3269, 0.2934, 0.8516]
-      ]
-    },
-    "Qf_diagonal": {
-      "scaling_coef": 10.0,
-      "matrix": [
-        [11.01, 8.847, 8.390,   0.3269, 0.2934, 0.8516]
+        [11.01, 8.847, 8.39, 0.3269, 0.2934, 0.8516]
       ]
     },
     "R_diagonal": {
@@ -50,22 +102,11 @@
       "matrix": [
         [1.0, 1.0, 1.0]
       ]
-    }
-  },
-"DISTURBANCE": {
-    "use_nmpc_disturbance_estimate": false,
-    "KI_translational": {
-      "scaling_coef": 1.0,
-      "matrix": [
-        [0.5, 0.0, 0.0],
-        [0.0, 0.5, 0.0],
-        [0.0, 0.0, 1.0]
-      ]
     },
-    "d_hat_max": {
+    "S_diagonal": {
       "scaling_coef": 1.0,
       "matrix": [
-        [3.0, 3.0, 3.0]
+        [250.0, 250.0, 100.0]
       ]
     }
   },
@@ -87,7 +128,7 @@
       ]
     },
     "Gamma_x_translational": {
-      "scaling_coef": 0.5,
+      "scaling_coef": 0.05,
       "matrix": [
         [0.05,  0.0,    0.0,   0.0,  0.0,   0.0],
         [ 0.0,  0.1,    0.0,   0.0,  0.0,   0.0],
@@ -98,7 +139,7 @@
       ]
     },
     "Gamma_r_translational": {
-      "scaling_coef": 0.5,
+      "scaling_coef": 0.05,
       "matrix": [
         [1.0, 0.0, 0.0],
         [0.0, 1.2, 0.0],
@@ -106,15 +147,15 @@
       ]
     },
     "Gamma_Theta_translational": {
-      "scaling_coef": 0.5,
+      "scaling_coef": 0.05,
       "matrix": [
         [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
         [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        [0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05]
       ]
     },
     "Q_translational": {
@@ -146,14 +187,6 @@
     },
     "k_R": 5.0,
     "Gamma_x_rotational": {
-      "scaling_coef": 0.1,
-      "matrix": [
-        [1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-        [0.0, 0.0, 1.0]
-      ]
-    },
-    "Gamma_r_rotational": {
       "scaling_coef": 0.001,
       "matrix": [
         [1.0, 0.0, 0.0],
@@ -161,8 +194,16 @@
         [0.0, 0.0, 1.0]
       ]
     },
+    "Gamma_r_rotational": {
+      "scaling_coef": 0.000001,
+      "matrix": [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0]
+      ]
+    },
     "Gamma_Theta_rotational": {
-      "scaling_coef": 0.01,
+      "scaling_coef": 0.001,
       "matrix": [
         [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -226,14 +267,14 @@
     "sigma_r_translational": 0.5,
     "sigma_Theta_translational": 0.5,
 
-    "projection_x_max_x_translational": 600.0,
-    "projection_epsilon_x_translational": 150.0,
+    "projection_x_max_x_translational": 0.0002,
+    "projection_epsilon_x_translational": 0.00015,
 
-    "projection_x_max_r_translational": 560.0,
-    "projection_epsilon_r_translational": 140.0,
+    "projection_x_max_r_translational": 0.005,
+    "projection_epsilon_r_translational": 0.00375,
 
-    "projection_x_max_Theta_translational": 250.0,
-    "projection_epsilon_Theta_translational": 62.5,
+    "projection_x_max_Theta_translational": 0.01,
+    "projection_epsilon_Theta_translational": 0.0075,
 
     "dead_zone_delta_rotational": 0.5,
     "dead_zone_e0_rotational": 0.002,
@@ -242,13 +283,13 @@
     "sigma_r_rotational": 0.5,
     "sigma_Theta_rotational": 0.5,
 
-    "projection_x_max_x_rotational": 0.3,
-    "projection_epsilon_x_rotational": 0.075,
+    "projection_x_max_x_rotational": 0.000001,
+    "projection_epsilon_x_rotational": 0.00000075,
 
-    "projection_x_max_r_rotational": 0.0225,
-    "projection_epsilon_r_rotational": 0.04,
+    "projection_x_max_r_rotational": 0.000001,
+    "projection_epsilon_r_rotational": 0.00000075,
 
-    "projection_x_max_Theta_rotational": 4.5,
-    "projection_epsilon_Theta_rotational": 1.125
+    "projection_x_max_Theta_rotational": 0.000001,
+    "projection_epsilon_Theta_rotational": 0.00000075
   }
 }

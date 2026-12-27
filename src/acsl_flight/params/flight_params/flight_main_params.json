@@ -3,7 +3,7 @@
 		"arm_time": 5,
 		"min_thrust_after_arm": 0.05,
 		"start_time": 10,
-		"user_defined_trajectory_file": "cruzat2_pitch_30deg.json",
+		"user_defined_trajectory_file": "bean_setpoints_0p8.json",
 		"mocap": true,
 		"vio": false,
 		"weatherApp": false,

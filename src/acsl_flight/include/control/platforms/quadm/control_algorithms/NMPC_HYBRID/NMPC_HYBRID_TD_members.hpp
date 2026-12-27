@@ -29,7 +29,7 @@
  * For info:    Andrea L'Afflitto
  *              a.lafflitto@vt.edu
  *
- * Description: NMPC + hybrid MRAC controller class members (constants, NMPC states, structures).
+ * Description: PID + NMPC + hybrid MRAC controller class members (constants, NMPC states, structures).
  *              Ported from the simulator (nmpc-hybrid-quadm.hpp). For reference: G. M. Kumar, X. E. Casanova Pabon,
  *              A. L'Afflitto, "Interconnected Nonlinear MPC and Hybrid MRAC with Applications to Multi-Rotor UAVs".
  *
@@ -64,38 +64,41 @@ namespace _nmpc_hybrid_{
 constexpr int NH_O = 30;    // Outer (translational) NMPC
 constexpr int NH_I = 20;    // Inner (attitude) NMPC
 
-// Define the size of the error state and the input of both NMPCs
-//   - Outer: error state [dp, dv], input mu (force in the inertial frame)
-//   - Inner: error state [dtheta, domega] with R = R_bar Exp(dtheta), input tau (torque in the body frame)
+// Define the size of the augmented error state (plant error and PID integral) and of the input of both NMPCs
+//   - Outer: error state [dp, dv, deta], input mu (force in the inertial frame)
+//   - Inner: error state [dtheta, domega, deta] with R = R_bar Exp(dtheta), input tau (torque in the body frame)
 constexpr int NX = 6;
+constexpr int NZ = NX + 3;
 constexpr int NU = 3;
 
-// Define the size of the regressors (paper Eqs. (67) and (74)) and of the augmented regressors (Eq. (29))
+// Define the size of the regressors and of the augmented regressors
 constexpr int NPHI_TRAN = 4;                    // [1; ||v - w_hat|| (v - w_hat)]
 constexpr int NPHI_ROT = 4;                     // [wx wy, wx wz, wy wz, wz^2 - wx^2]
 constexpr int NTHETA_TRAN = NPHI_TRAN + 3;      // [Phi_o; mu_baseline]
 constexpr int NTHETA_ROT = NPHI_ROT + 3;        // [Phi_in; tau_baseline]
 
 // Eigen aliases used by the optimal control problems
-using Vec6   = Eigen::Matrix<double, NX, 1>;    // Error state / cost gradient
-using Mat6   = Eigen::Matrix<double, NX, NX>;   // State Jacobian A / cost Hessian
-using Mat6x3 = Eigen::Matrix<double, NX, NU>;   // Input Jacobian B
-using Mat3x6 = Eigen::Matrix<double, NU, NX>;   // Feedback gain K
+using Vec9   = Eigen::Matrix<double, NZ, 1>;    // Augmented error state / cost gradient
+using Mat9   = Eigen::Matrix<double, NZ, NZ>;   // State Jacobian A / cost Hessian
+using Mat9x3 = Eigen::Matrix<double, NZ, NU>;   // Input Jacobian B
+using Mat3x9 = Eigen::Matrix<double, NU, NZ>;   // Feedback gain K
 
 // -------------------------------------------------------------------------------------------------------------------- //
-// NMPC STATES AND SO(3) HELPERS
+// NMPC STATES
 // -------------------------------------------------------------------------------------------------------------------- //
 
-// Structure for the outer (translational) NMPC state
+// Structure for the outer (translational) NMPC state: nominal plant and PID memory
 struct outer_state {
     Eigen::Vector3d p = Eigen::Vector3d::Zero();      // Position in the inertial NED frame         [m]
     Eigen::Vector3d v = Eigen::Vector3d::Zero();      // Velocity in the inertial NED frame         [m/s]
+    Eigen::Vector3d eta = Eigen::Vector3d::Zero();    // Integral of the position error              [m s]
 };
 
-// Structure for the inner (attitude) NMPC state. R lives on SO(3)
+// Structure for the inner (attitude) NMPC state: nominal plant and PID memory. R lives on SO(3)
 struct inner_state {
     Eigen::Matrix3d R = Eigen::Matrix3d::Identity();  // Rotation from the body to the inertial frame
     Eigen::Vector3d w = Eigen::Vector3d::Zero();      // Angular velocity in the body frame          [rad/s]
+    Eigen::Vector3d eta = Eigen::Vector3d::Zero();    // Integral of the attitude error              [rad s]
 };
 
 // -------------------------------------------------------------------------------------------------------------------- //
@@ -104,38 +107,46 @@ struct inner_state {
 
 // Structure for all parameter members of the controller
 struct controller_internal_parameters {
+    double dt;                                              // Controller period, shared by the PID, the NMPC and the MRAC [s]
+
+    // Outer (translational) PID. The gains act on accelerations and are multiplied by the mass
+    Eigen::Matrix<double, 3, 3> Kp_tran;                    // Proportional gains                                   [1/s^2]
+    Eigen::Matrix<double, 3, 3> Ki_tran;                    // Integral gains                                       [1/s^3]
+    Eigen::Matrix<double, 3, 3> Kd_tran;                    // Derivative gains                                     [1/s]
+    Eigen::Matrix<double, 3, 1> integral_force_max;         // Largest force the integral term can give             [N]
+    Eigen::Matrix<double, 3, 1> e_tran_pos_I_max;           // Integral state that gives integral_force_max         [m s]
+    Mat3x9 K_pid_tran;                                      // PID gains on [e_pos; e_vel; eta]
+
     // Outer (translational) NMPC
-    double dt_outer;                                        // Step length (= sampling period) of the outer NMPC  [s]
     int max_iterations_outer;                               // Max Gauss-Newton iterations per outer solve
     int line_search_steps_outer;                            // Max step halvings in the outer line search
-    double regularization_outer;                            // Tikhonov term added to Quu (outer)
-    Mat6 Q_outer;                                           // Outer stage cost on the error state
-    Mat6 Qf_outer;                                          // Outer terminal cost on the error state
-    Eigen::Matrix<double, NU, NU> R_outer;                  // Outer stage cost on the deviation from the reference force
+    Mat9 Q_outer;                                           // Outer stage cost on the error state (zero on the integral)
+    Mat9 Qf_outer;                                          // Outer terminal cost on the augmented error state
+    Eigen::Matrix<double, NU, NU> R_outer;                  // Outer stage cost on the deviation from the feedforward force
+    Eigen::Matrix<double, NU, NU> S_outer;                  // Outer stage cost on the correction to the PID
     double thrust_min;                                      // Min allowed total thrust in the outer NMPC            [N]
     double thrust_max;                                      // Max allowed total thrust in the outer NMPC            [N]
     double cos_tilt_max;                                    // Cosine of the max allowed tilt in the outer NMPC
-    bool terminal_cost_from_lqr_outer;                      // Use the hover LQR (Riccati) solution as Qf_outer
+
+    // Inner (attitude) PID. The gains act on angular accelerations and are multiplied by the inertia matrix
+    Eigen::Matrix<double, 3, 3> Kp_rot;                     // Proportional gains                                   [1/s^2]
+    Eigen::Matrix<double, 3, 3> Ki_rot;                     // Integral gains                                       [1/s^3]
+    Eigen::Matrix<double, 3, 3> Kd_rot;                     // Derivative gains                                     [1/s]
+    Eigen::Matrix<double, 3, 1> integral_torque_max;        // Largest torque the integral term can give            [N m]
+    Eigen::Matrix<double, 3, 1> e_R_I_max;                  // Integral state that gives integral_torque_max        [rad s]
 
     // Inner (attitude) NMPC
-    double dt_inner;                                        // Step length (= sampling period) of the inner NMPC  [s]
     int max_iterations_inner;                               // Max Gauss-Newton iterations per inner solve
     int line_search_steps_inner;                            // Max step halvings in the inner line search
-    double regularization_inner;                            // Tikhonov term added to Quu (inner)
-    Mat6 Q_inner;                                           // Inner stage cost on [eta; e_omega]
-    Mat6 Qf_inner;                                          // Inner terminal cost on [eta; e_omega]
+    Mat9 Q_inner;                                           // Inner stage cost on [log(Q); e_omega; eta] (zero on eta)
+    Mat9 Qf_inner;                                          // Inner terminal cost on [log(Q); e_omega; eta]
     Eigen::Matrix<double, NU, NU> R_inner;                  // Inner stage cost on the deviation from the feedforward torque
-    bool terminal_cost_from_lqr_inner;                      // Use the hover LQR (Riccati) solution as Qf_inner
+    Eigen::Matrix<double, NU, NU> S_inner;                  // Inner stage cost on the correction to the PID
 
-    // Disturbance estimate injected in the outer NMPC model (not in the paper, switched off by default)
-    bool use_nmpc_disturbance_estimate;                     // Switch for the disturbance estimate
-    Eigen::Matrix<double, 3, 3> Ki_disturbance;             // Integral gain that drives the disturbance estimate
-    Eigen::Matrix<double, 3, 1> d_hat_max;                  // Saturation on the disturbance estimate               [m/s^2]
-
-    // Outer (translational) MRAC - paper Eqs. (66)-(72)
+    // Outer (translational) MRAC
     Eigen::Matrix<double, 3, 3> Kp_refmod_tran;             // Proportional gains of the translational reference model
     Eigen::Matrix<double, 3, 3> Kv_refmod_tran;             // Velocity gains of the translational reference model
-    Eigen::Matrix<double, 3, 3> Kp_refmod_tran_inv;         // Inverse of Kp_refmod_tran (reference command Eq. (71))
+    Eigen::Matrix<double, 3, 3> Kp_refmod_tran_inv;         // Inverse of Kp_refmod_tran (used by the reference command)
     Eigen::Matrix<double, 6, 6> Gamma_x_tran;               // Adaptive Gains for the translational control
     Eigen::Matrix<double, 3, 3> Gamma_r_tran;               // Adaptive Gains for the translational control
     Eigen::Matrix<double, NTHETA_TRAN, NTHETA_TRAN> Gamma_Theta_tran;   // Adaptive Gains for the translational control
@@ -145,9 +156,10 @@ struct controller_internal_parameters {
     Eigen::Matrix<double, 6, 3> B_tran;                     // Translational input matrix
     Eigen::Matrix<double, 6, 6> A_ref_tran;                 // Reference model system matrix
     Eigen::Matrix<double, 6, 3> B_ref_tran;                 // Reference model input matrix
+    Eigen::Matrix<double, 6, 6> Phi_ref_tran;               // Reference model transition matrix over one controller period
     Eigen::Matrix<double, 3, 1> wind_estimate;              // Wind estimate used in the drag regressor              [m/s]
 
-    // Inner (rotational) MRAC - paper Eqs. (73)-(80)
+    // Inner (rotational) MRAC
     Eigen::Matrix<double, 3, 3> K_omega_ref;                // Gains of the angular velocity reference model
     double k_R;                                             // Attitude error gain in the angular velocity command
     Eigen::Matrix<double, 3, 3> Gamma_x_rot;                // Adaptive gain for state feedback parameters
@@ -165,8 +177,8 @@ struct controller_internal_parameters {
     Eigen::Matrix<double, 1, 2> C_filter_mu;                // Differentiator C matrix for mu (output = filtered mu_dot)
     Eigen::Matrix<double, 1, 2> C_filter_mu_lowpass;        // Low pass C matrix for mu (output = filtered mu)
 
-    // Hybrid (outer loop only)
-    bool use_hybrid;                                        // Switch for the hybrid reference model resets
+    // Hybrid MRAC (the resets act on the outer loop only)
+    bool use_hybrid;                                        // Switch for the MRAC of both loops and the reference resets
     double hybrid_error_norm_threshold;                     // Position error norm that triggers a reset            [m]
     double hybrid_rho;                                      // Contraction of the tracking error at a reset         [-]
     double hybrid_dwell_time;                               // Min time between two resets                         [s]
@@ -212,54 +224,49 @@ struct controller_integrated_state_members {
     Eigen::Matrix<double, 3, 3> K_hat_x_rot;                                // Rotational Adaptive gains for x
     Eigen::Matrix<double, 3, 3> K_hat_r_rot;                                // Rotational Adaptive gains for r
     Eigen::Matrix<double, NTHETA_ROT, 3> Theta_hat_rot;                     // Rotational Adaptive gains for Theta
-    Eigen::Matrix<double, 3, 1> e_tran_pos_I;                               // Integral of (p - p_ref) for d_hat
+    Eigen::Matrix<double, 3, 1> e_tran_pos_I;                               // Outer PID memory, integral of the position error
+    Eigen::Matrix<double, 3, 1> e_R_I;                                      // Inner PID memory, integral of the attitude error
 };
 
 // Structure for all the members of the outer (translational) NMPC
 struct outer_nmpc_members {
-    outer_state x0;                                                         // Measured state handed to the outer NMPC
-    std::array<outer_state, NH_O + 1> X_ref;                                // Reference state over the horizon
-    std::array<Eigen::Vector3d, NH_O> U_ref;                                // Reference force over the horizon
-    std::array<outer_state, NH_O + 1> X;                                    // Planned state over the horizon (warm start)
-    std::array<Eigen::Vector3d, NH_O> U;                                    // Planned force over the horizon (warm start)
-    std::array<Eigen::Vector3d, NH_O> U_plan;                               // Accepted plan of the last solve (not shifted)
+    outer_state x0;                                                         // Measured state and PID memory at this tick
+    std::array<outer_state, NH_O + 1> X_ref;                                // Reference model preview over the horizon
+    std::array<Eigen::Vector3d, NH_O> U_ff;                                 // Feedforward force over the horizon
+    std::array<outer_state, NH_O + 1> X;                                    // Planned state over the horizon
+    std::array<Eigen::Vector3d, NH_O> C;                                    // Planned correction to the PID (warm start)
+    std::array<Eigen::Vector3d, NH_O> U;                                    // Planned total force (PID + correction)
     std::array<outer_state, NH_O + 1> X_new;                                // Candidate state during the line search
-    std::array<Eigen::Vector3d, NH_O> U_new;                                // Candidate force during the line search
-    std::array<Mat3x6, NH_O> K_fb;                                          // Feedback gain per step
+    std::array<Eigen::Vector3d, NH_O> C_new;                                // Candidate correction during the line search
+    std::array<Eigen::Vector3d, NH_O> U_new;                                // Candidate total force during the line search
+    std::array<Mat3x9, NH_O> K_fb;                                          // Feedback gain per step
     std::array<Eigen::Vector3d, NH_O> k_ff;                                 // Feed-forward correction per step
     double cost_initial;                                                    // Cost of the warm start rollout
     double cost;                                                            // Cost after the optimization
     int iterations;                                                         // Accepted Gauss-Newton iterations
     double alpha;                                                           // Last accepted line search step
-    bool first_solve;                                                       // True until the first solve
-    bool solved_this_tick;                                                  // True on the ticks with a new solve
-    double t_solve;                                                         // Time of the last solve s_k            [s]
-    Eigen::Vector3d p_solve;                                                // Position at the last solve           [m]
-    Eigen::Vector3d v_solve;                                                // Velocity at the last solve           [m/s]
-    Eigen::Vector3d a_solve;                                                // Nominal acceleration of the held force [m/s^2]
-    Eigen::Vector3d mu_hold;                                                // Held first input of the plan (beta)  [N]
+    bool plan_accepted;                                                     // False if the solve failed and the PID acts alone
 };
 
 // Structure for all the members of the inner (attitude) NMPC
 struct inner_nmpc_members {
-    inner_state x0;                                                         // Measured state handed to the inner NMPC
+    inner_state x0;                                                         // Measured state and PID memory at this tick
     std::array<inner_state, NH_I + 1> X_ref;                                // Preview [R_d; Omega_d] over the horizon
     std::array<Eigen::Vector3d, NH_I> Omega_d_dot;                          // Preview of the desired angular acceleration
-    std::array<inner_state, NH_I + 1> X;                                    // Planned state over the horizon (warm start)
-    std::array<Eigen::Vector3d, NH_I> U;                                    // Planned torque over the horizon (warm start)
+    std::array<double, NH_I> thrust_preview;                                // Total thrust used for the torque limits [N]
+    std::array<inner_state, NH_I + 1> X;                                    // Planned state over the horizon
+    std::array<Eigen::Vector3d, NH_I> C;                                    // Planned correction to the PID (warm start)
+    std::array<Eigen::Vector3d, NH_I> U;                                    // Planned total torque (PID + correction)
     std::array<inner_state, NH_I + 1> X_new;                                // Candidate state during the line search
-    std::array<Eigen::Vector3d, NH_I> U_new;                                // Candidate torque during the line search
-    std::array<Mat3x6, NH_I> K_fb;                                          // Feedback gain per step
+    std::array<Eigen::Vector3d, NH_I> C_new;                                // Candidate correction during the line search
+    std::array<Eigen::Vector3d, NH_I> U_new;                                // Candidate total torque during the line search
+    std::array<Mat3x9, NH_I> K_fb;                                          // Feedback gain per step
     std::array<Eigen::Vector3d, NH_I> k_ff;                                 // Feed-forward correction per step
     double cost_initial;                                                    // Cost of the warm start rollout
     double cost;                                                            // Cost after the optimization
     int iterations;                                                         // Accepted Gauss-Newton iterations
     double alpha;                                                           // Last accepted line search step
-    bool first_solve;                                                       // True until the first solve
-    bool solved_this_tick;                                                  // True on the ticks with a new solve
-    double t_solve;                                                         // Time of the last solve               [s]
-    double thrust_preview;                                                  // Total thrust used for the torque limits [N]
-    Eigen::Vector3d tau_hold;                                               // Held first input of the plan (beta)  [N m]
+    bool plan_accepted;                                                     // False if the solve failed and the PID acts alone
 };
 
 // Structure for all the internal members of the controller
@@ -279,11 +286,14 @@ struct controller_internal_members {
     Eigen::Matrix<double, 3, 1> r_ddot_user;                                // Translational user acceleration command
     double psi_user;                                                        // User yaw command
     double psi_dot_user;                                                    // User yaw rate command
-    Eigen::Matrix<double, 3, 1> d_hat;                                      // Disturbance acceleration estimate in I [m/s^2]
-    Eigen::Matrix<double, 3, 1> e_tran_pos_integrand;                       // Integrand of e_tran_pos_I (zero if d_hat is off)
+
+    // Outer (translational) PID and NMPC correction
+    Eigen::Matrix<double, 3, 1> e_tran_pos_integrand;                       // Position error to be integrated (zero at the limit)
+    Eigen::Matrix<double, 3, 1> mu_tran_pid;                                // PID with feedforward force                [N]
+    Eigen::Matrix<double, 3, 1> mu_tran_correction;                         // NMPC correction to the PID force          [N]
 
     // Outer (translational) MRAC
-    Eigen::Matrix<double, 3, 1> r_cmd_tran;                                 // Translational reference command (Eq. (52))
+    Eigen::Matrix<double, 3, 1> r_cmd_tran;                                 // Translational reference command
     Eigen::Matrix<double, 6, 1> x_tran_ref_dot;                             // Translational reference model
     Eigen::Matrix<double, 6, 1> e_tran;                                     // Translational error in states [e_pos; e_vel]
     Eigen::Matrix<double, 3, 1> e_tran_pos;                                 // Translational error in position
@@ -297,7 +307,7 @@ struct controller_internal_members {
     bool proj_op_activated_K_hat_x_translational;                           // Projection activation boolean - OL - K_hat_x
     bool proj_op_activated_K_hat_r_translational;                           // Projection activation boolean - OL - K_hat_r
     bool proj_op_activated_Theta_hat_translational;                         // Projection activation boolean - OL - Theta_hat
-    Eigen::Matrix<double, 3, 1> mu_tran_baseline;                           // Baseline control input (outer NMPC)
+    Eigen::Matrix<double, 3, 1> mu_tran_baseline;                           // Baseline control input (PID + NMPC correction)
     Eigen::Matrix<double, 3, 1> mu_tran_adaptive;                           // Adaptive control input
     Eigen::Matrix<double, 3, 1> mu_tran_I;                                  // Virtual control action in the inertial frame
     Eigen::Matrix<double, 3, 1> mu_tran_I_dot;                              // Rate of the filtered virtual control action
@@ -325,13 +335,18 @@ struct controller_internal_members {
     Eigen::Matrix<double, 3, 1> b2d_dot;                                    // Differential of Desired body y axis
     Eigen::Matrix<double, 3, 1> b1d_dot;                                    // Differential of Desired body x axis
     Eigen::Matrix<double, 3, 3> R_d_dot;                                    // Differential of Desired rotation matrix
-    Eigen::Matrix<double, 3, 1> Omega_d;                                    // Desired angular velocity in the desired frame (Eq. (63))
+    Eigen::Matrix<double, 3, 1> Omega_d;                                    // Desired angular velocity in the desired frame
     Eigen::Matrix<double, 3, 1> omega_d;                                    // Desired angular velocity in the body frame R^T R_d Omega_d
 
+    // Inner (attitude) PID and NMPC correction
+    Eigen::Matrix<double, 3, 1> e_R_integrand;                              // Attitude error to be integrated (zero at the limit)
+    Eigen::Matrix<double, 3, 1> tau_rot_pid;                                // PID with feedforward torque             [N m]
+    Eigen::Matrix<double, 3, 1> tau_rot_correction;                         // NMPC correction to the PID torque       [N m]
+
     // Inner (rotational) MRAC
-    Eigen::Matrix<double, 3, 1> e_R;                                        // Attitude error (Eq. (78))
-    Eigen::Matrix<double, 3, 1> omega_c;                                    // Attitude corrected angular velocity command (Eq. (78))
-    Eigen::Matrix<double, 3, 1> r_cmd_rot;                                  // Rotational reference command K_omega omega_c (Eq. (79))
+    Eigen::Matrix<double, 3, 1> e_R;                                        // Attitude error
+    Eigen::Matrix<double, 3, 1> omega_c;                                    // Attitude corrected angular velocity command
+    Eigen::Matrix<double, 3, 1> r_cmd_rot;                                  // Rotational reference command K_omega omega_c
     Eigen::Matrix<double, 3, 1> omega_ref_dot;                              // Angular velocity reference model
     Eigen::Matrix<double, 3, 1> omega_e;                                    // Error in the angular velocities
     Eigen::Matrix<double, NPHI_ROT, 1> inner_loop_regressor;                // Inner loop regressor vector
@@ -343,7 +358,7 @@ struct controller_internal_members {
     bool proj_op_activated_K_hat_x_rotational;                              // Projection activation boolean - IL - K_hat_x
     bool proj_op_activated_K_hat_r_rotational;                              // Projection activation boolean - IL - K_hat_r
     bool proj_op_activated_Theta_hat_rotational;                            // Projection activation boolean - IL - Theta_hat
-    Eigen::Matrix<double, 3, 1> tau_rot_baseline;                           // Baseline rotational control input (inner NMPC)
+    Eigen::Matrix<double, 3, 1> tau_rot_baseline;                           // Baseline rotational control input (PID + NMPC correction)
     Eigen::Matrix<double, 3, 1> tau_rot_adaptive;                           // Adaptive rotational control input
     Eigen::Matrix<double, 3, 1> tau_rot;                                    // Rotational Control action
 

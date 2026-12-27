@@ -63,7 +63,6 @@
 #define __MRAC_OMEGA__     4
 #define __MRAC_OBSERVER__  6
 #define __MRAC_GEOMETRIC__ 7
-#define __NMPC__           8
 #define __NMPC_HYBRID__    9
 #define __MRAC_GEOMETRIC_2L__       10
 #define __MRAC_GEOMETRIC_NA_EBCI__  11
@@ -71,10 +70,10 @@
 #define __PID_GEOMETRIC__           13
 
 // SELECT here the PLATFORM you are using ---------------------------------------------------------------------------
-#define SELECTED_PLATFORM __CRUZAT2__
+#define SELECTED_PLATFORM __QUADM__
 
 // SELECT here the CONTROLLER you want to run -----------------------------------------------------------------------
-#define SELECTED_CONTROLLER __PID_GEOMETRIC__
+#define SELECTED_CONTROLLER __NMPC_HYBRID__
 
 /*********************************************************************************************************************
   HELPER BLOCK OF CODE - MODIFY ONLY IF THERE ARE CHANGES TO CONTROLLERS
@@ -207,16 +206,6 @@
         using _picked_controller_ = _quadm_::_backstepping_geometric_::backstepping_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "backstepping_geometric";
-        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
-        inline constexpr bool platform_has_free_pitch = false;
-
-    #elif SELECTED_CONTROLLER == __NMPC__
-
-        #include "NMPC_TD.hpp"
-        // Remember the class name you used in control_algoritms
-        using _picked_controller_ = _quadm_::_nmpc_::nmpc;
-        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
-        constexpr const char* controller_of_choice = "nmpc";
         // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
         inline constexpr bool platform_has_free_pitch = false;
 
