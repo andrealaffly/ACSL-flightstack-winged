@@ -66,10 +66,10 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 #include "PID_TD_members.hpp"         // Include for all the members of the PID class
 #include "PID_TD_logger.hpp"          // Include for the logging.
 
-#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
+#include "setpoint_trajectory.hpp" // Include for the setpoint trajectory
 
 using namespace _control_algorithm_base_;
-using namespace _piecewise_polynomial_trajectory_;
+using namespace _setpoint_trajectory_;
 
 namespace _quadm_{
 namespace _pid_{
@@ -121,7 +121,7 @@ class pid : public controller_base
     void validateGains() const;
 
     // Piecewise polynomial trajectory object
-    piecewise_polynomial_trajectory ud;
+    setpoint_trajectory ud;
 
     // Initialize the logger
     pid_logger logger;

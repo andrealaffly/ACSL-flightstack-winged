@@ -40,7 +40,7 @@
 #include <algorithm>  // For std::clamp
 #include <cmath>      // For std::lround
 
-namespace _piecewise_polynomial_trajectory_{
+namespace _setpoint_trajectory_{
 
 // Constructor: store the flight params pointer only. Load nothing.
 lockstep_trajectory::lockstep_trajectory(flight_params* p) : flight_params_ptr(p) {}
@@ -72,4 +72,4 @@ void lockstep_trajectory::updateUserDefinedTrajectory(double controller_time)
     setUserDefinedAngularAcceleration(ref.angular_acceleration);
 }
 
-}   // namespace _piecewise_polynomial_trajectory_
+}   // namespace _setpoint_trajectory_

@@ -153,11 +153,11 @@ struct controller_internal_members
   Matrix<double, 3, 1> eta_rot_acceleration_d;
 
   // Command filters
-  _command_filters_::CommandFilter filter_roll_d;            // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
-  _command_filters_::CommandFilter filter_pitch_d;           // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
+  _command_filters_::CommandFilter<2> filter_roll_d;            // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
+  _command_filters_::CommandFilter<2> filter_pitch_d;           // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
 
-  _command_filters_::CommandFilter filter_roll_dot_d;        // Command filter, input eta_rot_rate_d(0), output eta_rot_acceleration_d(0)
-  _command_filters_::CommandFilter filter_pitch_dot_d;       // Command filter, input eta_rot_rate_d(1), output eta_rot_acceleration_d(1)
+  _command_filters_::CommandFilter<2> filter_roll_dot_d;        // Command filter, input eta_rot_rate_d(0), output eta_rot_acceleration_d(0)
+  _command_filters_::CommandFilter<2> filter_pitch_dot_d;       // Command filter, input eta_rot_rate_d(1), output eta_rot_acceleration_d(1)
   
   // Euler Angles
   Matrix<double, 3, 1> eta_rot;

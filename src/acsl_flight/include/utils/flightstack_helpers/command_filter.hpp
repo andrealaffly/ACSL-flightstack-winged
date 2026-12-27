@@ -29,12 +29,23 @@
  * For info:    Andrea L'Afflitto
  *              a.lafflitto@vt.edu
  *
- * Description: Second-order command filter used by the control laws to compute the derivatives of their commands.
+ * Description: Second or third order command filter used by the control laws to compute the derivatives of their
+ *              commands.
  *
  *                  x_dot  = A x + B u
  *                  output = C x
+ *                  rate   = C x_dot = C (A x + B u)
  *
- *              The two filter states are part of the controller's integrated state array y, so they are advanced by
+ *              The rate is the exact derivative of the output. With C B = 0, as in a third-order filter whose
+ *              output is the first derivative of its input, the rate is also filtered and gives a smooth second
+ *              derivative of the input. In a second-order filter C B is not zero, so its rate passes the input
+ *              through unfiltered.
+ *
+ *              The order of the filter is its number of states and can only be 2 or 3. CommandFilter<2> gives the
+ *              first derivative of its input. CommandFilter<3> gives the first derivative and, through its rate, a
+ *              smooth second derivative.
+ *
+ *              The filter states are part of the controller's integrated state array y, so they are advanced by
  *              the controller's integrator together with every other integrated state. The filter is given the
  *              address of its states in y and reads and writes them there directly.
  *
@@ -48,6 +59,7 @@
  *                assign_from_rk4()  filter.linkStates(y, index);           address of the filter states in y
  *                control law        filter.update(u);                      feed the input of this control step
  *                                   value = filter.getOutput();            read the filter output
+ *                                   rate = filter.getOutputRate();         read the rate of the filter output
  *                model()            filter.writeStateDerivatives(dy, index);
  *
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
@@ -62,24 +74,27 @@
 
 namespace _command_filters_ {
 
+template <int Order>
 class CommandFilter
 {
 public:
 
-  using Matrix2    = Eigen::Matrix<double, 2, 2>;
-  using Vector2    = Eigen::Matrix<double, 2, 1>;
-  using RowVector2 = Eigen::Matrix<double, 1, 2>;
+  static_assert(Order == 2 || Order == 3, "CommandFilter: the order can only be 2 or 3");
+
+  using MatrixN    = Eigen::Matrix<double, Order, Order>;
+  using VectorN    = Eigen::Matrix<double, Order, 1>;
+  using RowVectorN = Eigen::Matrix<double, 1, Order>;
 
   /**
    * @brief Sets the filter matrices. Called in the controller's init().
    *
    * The filter starts again at its steady state for the next input it receives.
    *
-   * @param A  State matrix  (2x2)
-   * @param B  Input matrix  (2x1)
-   * @param C  Output matrix (1x2)
+   * @param A  State matrix  (Order x Order)
+   * @param B  Input matrix  (Order x 1)
+   * @param C  Output matrix (1 x Order)
    */
-  void setMatrices(const Matrix2& A, const Vector2& B, const RowVector2& C)
+  void setMatrices(const MatrixN& A, const VectorN& B, const RowVectorN& C)
   {
     A_ = A;
     B_ = B;
@@ -89,16 +104,16 @@ public:
   }
 
   /**
-   * @brief Links the filter to its two states in the integrated state array. Called in assign_from_rk4().
+   * @brief Links the filter to its states in the integrated state array. Called in assign_from_rk4().
    *
    * @param y      Integrated state array of the controller
-   * @param index  Index of the first filter state in y; advanced past the two filter states
+   * @param index  Index of the first filter state in y; advanced past the filter states
    */
   template <std::size_t N>
   void linkStates(boost::array<double, N>& y, int& index)
   {
     states_ = &y[index];
-    index += 2;
+    index += Order;
   }
 
   /**
@@ -125,7 +140,7 @@ public:
    */
   void resetToSteadyState(const double u)
   {
-    Eigen::Map<Vector2> states(states_);
+    Eigen::Map<VectorN> states(states_);
     states = steady_state_gain_ * u;
     started_ = true;
   }
@@ -134,38 +149,43 @@ public:
    * @brief Writes the state derivative into the derivative array of the integrator. Called in model().
    *
    * @param dy     Derivative array of the integrator
-   * @param index  Index of the first filter state in dy; advanced past the two filter states
+   * @param index  Index of the first filter state in dy; advanced past the filter states
    */
   template <std::size_t N>
   void writeStateDerivatives(boost::array<double, N>& dy, int& index) const
   {
-    dy[index]     = state_derivative_(0);
-    dy[index + 1] = state_derivative_(1);
-    index += 2;
+    for (int i = 0; i < Order; i++)
+    {
+      dy[index + i] = state_derivative_(i);
+    }
+    index += Order;
   }
 
   // Filter output, C x
   double getOutput() const { return C_ * getState(); }
 
+  // Rate of the filter output, C (A x + B u), from the last update()
+  double getOutputRate() const { return C_ * state_derivative_; }
+
   // Filter states, read from y
-  Vector2 getState() const { return Eigen::Map<const Vector2>(states_); }
+  VectorN getState() const { return Eigen::Map<const VectorN>(states_); }
 
   // State derivative computed in the last update(), A x + B u
-  const Vector2& getStateDerivative() const { return state_derivative_; }
+  const VectorN& getStateDerivative() const { return state_derivative_; }
 
   // Filter matrices
-  const Matrix2&    getA() const { return A_; }
-  const Vector2&    getB() const { return B_; }
-  const RowVector2& getC() const { return C_; }
+  const MatrixN&    getA() const { return A_; }
+  const VectorN&    getB() const { return B_; }
+  const RowVectorN& getC() const { return C_; }
 
 private:
 
-  Matrix2    A_                 = Matrix2::Zero();       // State matrix
-  Vector2    B_                 = Vector2::Zero();       // Input matrix
-  RowVector2 C_                 = RowVector2::Zero();    // Output matrix
-  Vector2    steady_state_gain_ = Vector2::Zero();       // -A^-1 B, steady state for a unit input
-  Vector2    state_derivative_  = Vector2::Zero();       // A x + B u from the last update()
-  double*    states_            = nullptr;               // Address of the two filter states in y
+  MatrixN    A_                 = MatrixN::Zero();       // State matrix
+  VectorN    B_                 = VectorN::Zero();       // Input matrix
+  RowVectorN C_                 = RowVectorN::Zero();    // Output matrix
+  VectorN    steady_state_gain_ = VectorN::Zero();       // -A^-1 B, steady state for a unit input
+  VectorN    state_derivative_  = VectorN::Zero();       // A x + B u from the last update()
+  double*    states_            = nullptr;               // Address of the filter states in y
   bool       started_           = false;                 // False until the filter is reset to its steady state
 };
 

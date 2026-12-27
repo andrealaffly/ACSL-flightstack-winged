@@ -1,0 +1,16 @@
+{
+  "yaw_mode": "setpoints",
+  "limits": {
+    "max_velocity_xyz": [0.546875, 0.546875, 0.546875],
+    "max_acceleration_xyz": [0.469574275274958, 0.469574275274958, 0.469574275274958],
+    "max_jerk_xyz": [0.8203125, 0.8203125, 0.8203125]
+  },
+  "yaw_limits": {"max_rate_deg_s": 30, "max_acceleration_deg_s2": 30, "max_jerk_deg_s3": 90},
+  "pitch_limits": {"min_deg": 0.0, "max_deg": 30.0, "max_rate_deg_s": 2.8125, "max_acceleration_deg_s2": 1.0, "max_jerk_deg_s3": 1.0},
+  "setpoints": [
+    {"xyz": [0.0, 0.0, 0.0], "pitch_deg": 3.0},
+    {"xyz": [0.0, 0.0, -1.0], "hold_s": 2.0},
+    {"xyz": [0.0, 0.0, -1.0], "pitch_deg": 30.0, "hold_s": 3.0},
+    {"xyz": [0.0, 0.0, -1.0], "pitch_deg": 3.0, "hold_s": 2.0}
+  ]
+}

@@ -41,6 +41,8 @@
 #ifndef CONTROL_CONFIG_HPP_
 #define CONTROL_CONFIG_HPP_
 
+#include <array>
+
 /*********************************************************************************************************************
   PLATFORM selection
 **********************************************************************************************************************
@@ -49,6 +51,7 @@
 #define __QRBP__ 1
 #define __QUADM__ 2
 #define __X8__    3
+#define __CRUZAT2__ 4
 
 /*********************************************************************************************************************
   CONTROLLER selection
@@ -65,12 +68,13 @@
 #define __MRAC_GEOMETRIC_2L__       10
 #define __MRAC_GEOMETRIC_NA_EBCI__  11
 #define __BACKSTEPPING_GEOMETRIC__  12
+#define __PID_GEOMETRIC__           13
 
 // SELECT here the PLATFORM you are using ---------------------------------------------------------------------------
-#define SELECTED_PLATFORM __QUADM__
+#define SELECTED_PLATFORM __CRUZAT2__
 
 // SELECT here the CONTROLLER you want to run -----------------------------------------------------------------------
-#define SELECTED_CONTROLLER __NMPC__
+#define SELECTED_CONTROLLER __PID_GEOMETRIC__
 
 /*********************************************************************************************************************
   HELPER BLOCK OF CODE - MODIFY ONLY IF THERE ARE CHANGES TO CONTROLLERS
@@ -87,6 +91,12 @@
     // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
     inline constexpr int motors_in_use = 4;
 
+    // Number of servos driven by the controller (0: no servo commands are published)
+    inline constexpr int servos_in_use = 0;
+
+    // Servo commands sent whenever the controller is not running
+    inline constexpr std::array<float, 8> servo_neutral = {};
+
     // Define ControlType based on SELECTED_CONTROLLER using type aliasing
     #if SELECTED_CONTROLLER == __PID_OMEGA__
 
@@ -95,6 +105,8 @@
         using _picked_controller_ = _qrbp_::_pid_omega_::pid_omega;    
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "pid_omega";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_OMEGA__
 
@@ -103,6 +115,8 @@
         using _picked_controller_ = _qrbp_::_mrac_omega_::mrac_omega;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_omega";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_OBSERVER__
         #include "MRAC_OBSERVER.hpp"
@@ -110,6 +124,8 @@
         using _picked_controller_ = _qrbp_::_mrac_observer_::mrac_observer;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_observer";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC__
 
@@ -118,6 +134,8 @@
         using _picked_controller_ = _qrbp_::_mrac_geometric_::mrac_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #else
 
@@ -135,6 +153,12 @@
     // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
     inline constexpr int motors_in_use = 4;
 
+    // Number of servos driven by the controller (0: no servo commands are published)
+    inline constexpr int servos_in_use = 0;
+
+    // Servo commands sent whenever the controller is not running
+    inline constexpr std::array<float, 8> servo_neutral = {};
+
     // Define ControlType based on SELECTED_CONTROLLER using type aliasing
     #if SELECTED_CONTROLLER == __PID__ 
 
@@ -143,6 +167,8 @@
         using _picked_controller_ = _quadm_::_pid_::pid;    
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "pid";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC__
 
@@ -151,6 +177,8 @@
         using _picked_controller_ = _quadm_::_mrac_geometric_::mrac_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC_2L__
 
@@ -159,6 +187,8 @@
         using _picked_controller_ = _quadm_::_mrac_geometric_2l_::mrac_geometric_2l;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric_2l";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC_NA_EBCI__
 
@@ -167,6 +197,8 @@
         using _picked_controller_ = _quadm_::_mrac_geometric_na_ebci_::mrac_geometric_na_ebci;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric_na_ebci";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __BACKSTEPPING_GEOMETRIC__
 
@@ -175,6 +207,8 @@
         using _picked_controller_ = _quadm_::_backstepping_geometric_::backstepping_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "backstepping_geometric";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __NMPC__
 
@@ -183,6 +217,8 @@
         using _picked_controller_ = _quadm_::_nmpc_::nmpc;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "nmpc";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #elif SELECTED_CONTROLLER == __NMPC_HYBRID__
 
@@ -191,6 +227,8 @@
         using _picked_controller_ = _quadm_::_nmpc_hybrid_::nmpc_hybrid;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "nmpc_hybrid";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
 
     #else
 
@@ -208,6 +246,12 @@
     // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
     inline constexpr int motors_in_use = 8;
 
+    // Number of servos driven by the controller (0: no servo commands are published)
+    inline constexpr int servos_in_use = 0;
+
+    // Servo commands sent whenever the controller is not running
+    inline constexpr std::array<float, 8> servo_neutral = {};
+
     // Define ControlType based on SELECTED_CONTROLLER using type aliasing
     #if SELECTED_CONTROLLER == __MRAC_GEOMETRIC__
 
@@ -216,6 +260,44 @@
         using _picked_controller_ = _x8_::_mrac_geometric_::mrac_geometric;
         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
         constexpr const char* controller_of_choice = "mrac_geometric";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = false;
+
+    #else
+
+        #error "ERROR: Unsupported controller type selected"
+
+    #endif
+
+#elif SELECTED_PLATFORM == __CRUZAT2__
+
+    // Include for the neutral servo commands
+    #include "cruzat2.hpp"
+
+    // Define the platform of choice for sending to the mocap file.
+    // This directory name should be used in the logger for all your controllers! - DO NOT FORGET
+    // SIMULATION LOCKSTEP: must also match the platform key in the simulator's sim-config.yaml (handshake check).
+    constexpr const char* platform_of_choice = "cruzat2";
+
+    // Number of motors driven by the controller (motors spun at min thrust between arm and start time)
+    inline constexpr int motors_in_use = 3;
+
+    // Number of servos driven by the controller (0: no servo commands are published)
+    inline constexpr int servos_in_use = 5;
+
+    // Servo commands sent whenever the controller is not running
+    inline constexpr std::array<float, 8> servo_neutral = _cruzat2_::servo_neutral_cruzat2;
+
+    // Define ControlType based on SELECTED_CONTROLLER using type aliasing
+    #if SELECTED_CONTROLLER == __PID_GEOMETRIC__
+
+        #include "PID_GEOMETRIC.hpp"
+        // Remember the class name you used in control_algorithms
+        using _picked_controller_ = _cruzat2_::_pid_geometric_::pid_geometric;
+        // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+        constexpr const char* controller_of_choice = "pid_geometric";
+        // True if the platform can follow a pitch reference of its own (the "pitch" block of the trajectory file)
+        inline constexpr bool platform_has_free_pitch = true;
 
     #else
 

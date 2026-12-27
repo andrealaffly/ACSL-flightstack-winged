@@ -309,9 +309,9 @@ struct controller_internal_members {
     double time_of_last_hybrid_reset;                                       // Time of the last reset                [s]
 
     // Command generator
-    _command_filters_::CommandFilter filter_mu_x;                           // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
-    _command_filters_::CommandFilter filter_mu_y;                           // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
-    _command_filters_::CommandFilter filter_mu_z;                           // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
+    _command_filters_::CommandFilter<2> filter_mu_x;                           // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
+    _command_filters_::CommandFilter<2> filter_mu_y;                           // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
+    _command_filters_::CommandFilter<2> filter_mu_z;                           // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
     Eigen::Matrix<double, 3, 1> c1;                                         // Desired "heading" vector in the inertial frame
     Eigen::Matrix<double, 3, 1> b3d;                                        // Desired body z axis
     Eigen::Matrix<double, 3, 1> b2d;                                        // Desired body y axis

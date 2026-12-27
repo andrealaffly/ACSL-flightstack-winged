@@ -73,7 +73,7 @@ enum class MsgSource : uint8_t
     MOCAP,        // FLTMOC : mocap
     VIO,          // FLTVIO : vio
     LOCKSTEP,     // FLTLKS : lockstep (HIL/SIL)
-    TRAJECTORY,   // FLTTRJ : piecewise polynomial trajectory
+    TRAJECTORY,   // FLTTRJ : setpoint trajectory
     UDP,          // FLTUDP : UDP driver
     WEATHER,      // FLTWTH : WeatherApp
     COUNT         // Number of sources, keep last

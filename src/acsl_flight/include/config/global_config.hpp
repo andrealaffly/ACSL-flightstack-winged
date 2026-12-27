@@ -32,7 +32,7 @@
  * Description: Global build configuration: UDP networking, the SIMULATION LOCKSTEP switch, and the compile-time
  *              feature flags (_config_param_).
  *              >> LEAF HEADER: must NOT include any project header. << It is included by low-level headers
- *              (piecewise_polynomial_trajectory.hpp, control_algorithm_base.hpp) that the controller headers include,
+ *              (setpoint_trajectory.hpp, control_algorithm_base.hpp) that the controller headers include,
  *              so including a controller from here would create an include cycle. Platform and controller
  *              selection lives in control_config.hpp.
  * 
@@ -64,7 +64,7 @@ inline constexpr uint16_t WEATHER_PORT = 53000; // <-- Confirm this matches the 
   SIMULATION LOCKSTEP selection
 **********************************************************************************************************************
 */
-// 0 -> normal flight build (default). Trajectory from piecewise_polynomial_trajectory (the trajectory file),
+// 0 -> normal flight build (default). Trajectory from setpoint_trajectory (the trajectory file),
 //      flight_bridge launches the usual odometry / control / mocap nodes talking to PX4.
 // 1 -> simulation lockstep build. The simulator (acsl-chrono-simulator) owns the trajectory, physics and clock:
 //      flight_bridge launches only the lockstep node, the trajectory class is swapped for lockstep_trajectory
@@ -72,7 +72,7 @@ inline constexpr uint16_t WEATHER_PORT = 53000; // <-- Confirm this matches the 
 //
 // A #define (not an inline constexpr bool like the flags below) because it is used in preprocessor #if blocks to
 // choose class declarations and which nodes/headers are compiled.
-// piecewise_polynomial_trajectory.hpp includes this header, so every file that uses the trajectory class sees this
+// setpoint_trajectory.hpp includes this header, so every file that uses the trajectory class sees this
 // switch. That rules out silently compiling the wrong trajectory.
 // Rebuild (colcon) after changing it. utils/start_lockstep.sh refuses to start unless it is 1.
 // NEVER fly a binary built with 1: it has no trajectory of its own.

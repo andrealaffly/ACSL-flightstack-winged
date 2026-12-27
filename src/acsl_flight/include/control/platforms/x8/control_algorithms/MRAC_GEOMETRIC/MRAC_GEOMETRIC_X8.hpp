@@ -45,10 +45,10 @@
 #include "MRAC_GEOMETRIC_X8_logger.hpp"      // Include for the logging.
 #include "adaptive_laws.hpp"				 				 // Include for the adaptive laws.
 
-#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
+#include "setpoint_trajectory.hpp" // Include for the setpoint trajectory
 
 using namespace _control_algorithm_base_;
-using namespace _piecewise_polynomial_trajectory_;
+using namespace _setpoint_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
@@ -103,7 +103,7 @@ class mrac_geometric: public controller_base
       void validateGains() const;
 
       // Piecewise polynomial trajectory object
-      piecewise_polynomial_trajectory ud;
+      setpoint_trajectory ud;
 
       // Initilaize the logger
       mrac_geometric_logger logger;

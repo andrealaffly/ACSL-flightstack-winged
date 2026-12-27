@@ -60,6 +60,65 @@ find_package(acsl_lockstep_interfaces REQUIRED)  # Simulation lockstep services 
 find_package(realsense2 REQUIRED)  # For VIO                                        
 find_package(Boost 1.86 REQUIRED COMPONENTS log log_setup system filesystem thread)   # Most systems have 1.71.0. Change it to that if needed.
 
+# read the selected platform and controller
+#
+# include/config/control_config.hpp is the only place that selects the platform and the controller, for example
+#
+#     #define SELECTED_PLATFORM __CRUZAT2__
+#     #define SELECTED_CONTROLLER __PID_GEOMETRIC__
+#
+# Only the selected controller is used by the flight stack: its header is included through the #if blocks of
+# control_config.hpp and no other file includes a controller directly. So colcon build uses only the include folders
+# and compiles only the source files of the selected platform and controller, and the other controllers are left out
+# of the build.
+#
+# The two names are turned into the folders of the platform and of the controller: the __ around each name are removed
+# and the platform is written in lower case. The example above gives
+#
+#     include/control/platforms/cruzat2/                                   platform header, cruzat2.hpp
+#     include/control/platforms/cruzat2/control_algorithms/PID_GEOMETRIC/  controller headers
+#     src/control/platforms/cruzat2/control_algorithms/PID_GEOMETRIC/      controller source files
+#
+# Every .cpp file in the source folder is compiled, so the file names inside it do not matter (for example the _TD
+# files of the quadm controllers and the _X8 files of the x8 controller).
+#
+# Rules for the folders:
+#   - each controller folder is named like its #define in control_config.hpp, without the __, in include/ and in src/
+#   - each controller source folder holds only the .cpp files of that controller (the controller and its logger)
+#   - a platform folder with more headers than the platform header, like qrbp/aerodynamics/, is listed by hand in the
+#     include directories below
+#
+# To select another controller, change the two #define lines in control_config.hpp and run colcon build again, e.g.
+#
+#     colcon build --packages-select acsl_flight
+#
+# colcon build sees the change in control_config.hpp, configures the package again and compiles the new controller.
+# There is no need to delete the build/ folder.
+#
+# A new controller needs no change here: add its folder, its #define and its #if block in control_config.hpp.
+#
+# Note: while one controller is selected, colcon build does not compile the other controllers, so a change to a shared
+# header that breaks them only shows when they are selected.
+
+# read the two selection lines of control_config.hpp
+file(STRINGS include/config/control_config.hpp SELECTED_PLATFORM_LINE REGEX "^#define SELECTED_PLATFORM ")
+file(STRINGS include/config/control_config.hpp SELECTED_CONTROLLER_LINE REGEX "^#define SELECTED_CONTROLLER ")
+
+# keep only the names between the __, e.g. __CRUZAT2__ -> CRUZAT2 and __PID_GEOMETRIC__ -> PID_GEOMETRIC
+string(REGEX REPLACE ".*__(.+)__.*" "\\1" SELECTED_PLATFORM "${SELECTED_PLATFORM_LINE}")
+string(REGEX REPLACE ".*__(.+)__.*" "\\1" SELECTED_CONTROLLER "${SELECTED_CONTROLLER_LINE}")
+
+# platform folders are in lower case, e.g. CRUZAT2 -> cruzat2
+string(TOLOWER "${SELECTED_PLATFORM}" SELECTED_PLATFORM)
+
+# print the selected controller in the colcon build log, log/latest_build/acsl_flight/stdout_stderr.log
+# (or on screen with colcon build --event-handlers console_direct+)
+message(STATUS "Selected controller: ${SELECTED_PLATFORM}/${SELECTED_CONTROLLER}")
+
+# configure the package again on the next colcon build when control_config.hpp changes, so that selecting another
+# controller compiles the right files
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS include/config/control_config.hpp)
+
 # include directories
 include_directories(${Boost_INCLUDE_DIRS}
                     ${realsense_INCLUDE_DIR}
@@ -84,26 +143,13 @@ include_directories(${Boost_INCLUDE_DIRS}
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/read_pix/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/vehicle_class/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/flight_params/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/piecewise_polynomial_trajectory/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/setpoint_trajectory/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/lockstep_trajectory/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/lockstep/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/                  
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/
                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/aerodynamics/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/PID_OMEGA/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/PID/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC_HYBRID/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/x8/
-                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/${SELECTED_PLATFORM}/
+                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/${SELECTED_PLATFORM}/control_algorithms/${SELECTED_CONTROLLER}/
                   )
 
 # add source files
@@ -121,34 +167,23 @@ set(SOURCES
   src/vehicle_class/vehicle_class.cpp
   src/control/control.cpp
   src/flight_params/flight_params.cpp
-  src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp
+  src/setpoint_trajectory/setpoint_planner.cpp
+  src/setpoint_trajectory/setpoint_trajectory.cpp
   src/lockstep_trajectory/lockstep_trajectory.cpp
   src/lockstep/lockstep_node.cpp
-  src/control/platforms/qrbp/control_algorithms/PID_OMEGA/PID_OMEGA.cpp
-  src/control/platforms/qrbp/control_algorithms/PID_OMEGA/PID_OMEGA_logger.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_OMEGA/MRAC_OMEGA_logger.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER_logger.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC.cpp
-  src/control/platforms/qrbp/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_logger.cpp
-  src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp
-  src/control/platforms/quadm/control_algorithms/PID/PID_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp
-  src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp
-  src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/MRAC_GEOMETRIC_2L_TD.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/MRAC_GEOMETRIC_2L_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/MRAC_GEOMETRIC_NA_EBCI_TD.cpp
-  src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_NA_EBCI/MRAC_GEOMETRIC_NA_EBCI_TD_logger.cpp
-  src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD.cpp
-  src/control/platforms/quadm/control_algorithms/BACKSTEPPING_GEOMETRIC/BACKSTEPPING_GEOMETRIC_TD_logger.cpp
-  src/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_X8.cpp
-  src/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_X8_logger.cpp
 )
+
+# add the source files of the selected controller: all the .cpp files in its folder
+file(GLOB CONTROLLER_SOURCES CONFIGURE_DEPENDS
+  src/control/platforms/${SELECTED_PLATFORM}/control_algorithms/${SELECTED_CONTROLLER}/*.cpp
+)
+
+# stop colcon build with an error if the folder does not exist or has no source files
+if(NOT CONTROLLER_SOURCES)
+  message(FATAL_ERROR "No sources for the selected controller: ${SELECTED_PLATFORM}/${SELECTED_CONTROLLER}")
+endif()
+
+list(APPEND SOURCES ${CONTROLLER_SOURCES})
 
 # add executable
 add_executable(start ${SOURCES})

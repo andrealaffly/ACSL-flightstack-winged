@@ -59,10 +59,10 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 #include "NMPC_HYBRID_TD_logger.hpp"           // Include for the logging
 #include "adaptive_laws.hpp"                   // Include for the adaptive laws (and the projection / dead-zone operators)
 #include "hybrid_functions.hpp"                // Include for the error norm hybrid reset (_adaptive_laws_hybrid_error_norm_)
-#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
+#include "setpoint_trajectory.hpp" // Include for the setpoint trajectory
 
 using namespace _control_algorithm_base_;
-using namespace _piecewise_polynomial_trajectory_;
+using namespace _setpoint_trajectory_;
 using namespace _adaptive_laws_;
 
 // Define the number of states in the boost array for integration
@@ -144,8 +144,8 @@ class nmpc_hybrid: public controller_base
         void read_params(const std::string& jsonFile);
         void init();
 
-        // Trajectory object (piecewise polynomial for flight, lockstep_trajectory in lockstep builds)
-        piecewise_polynomial_trajectory ud;
+        // Trajectory object (setpoint trajectory for flight, lockstep_trajectory in lockstep builds)
+        setpoint_trajectory ud;
 
         // Logger object
         nmpc_hybrid_logger logger;

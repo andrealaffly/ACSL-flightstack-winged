@@ -174,12 +174,12 @@ struct controller_internal_members {
     Matrix<double, 3, 3> R_d_dot;                           // Differential of Desired rotation matrix
 
     // Command filters
-    _command_filters_::CommandFilter filter_mu_x;            // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
-    _command_filters_::CommandFilter filter_mu_y;            // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
-    _command_filters_::CommandFilter filter_mu_z;            // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
-    _command_filters_::CommandFilter filter_omega_x_d;       // Command filter, input omega_d_in_K(0), output omega_d_dot_in_K(0)
-    _command_filters_::CommandFilter filter_omega_y_d;       // Command filter, input omega_d_in_K(1), output omega_d_dot_in_K(1)
-    _command_filters_::CommandFilter filter_omega_z_d;       // Command filter, input omega_d_in_K(2), output omega_d_dot_in_K(2)
+    _command_filters_::CommandFilter<2> filter_mu_x;            // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
+    _command_filters_::CommandFilter<2> filter_mu_y;            // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
+    _command_filters_::CommandFilter<2> filter_mu_z;            // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
+    _command_filters_::CommandFilter<2> filter_omega_x_d;       // Command filter, input omega_d_in_K(0), output omega_d_dot_in_K(0)
+    _command_filters_::CommandFilter<2> filter_omega_y_d;       // Command filter, input omega_d_in_K(1), output omega_d_dot_in_K(1)
+    _command_filters_::CommandFilter<2> filter_omega_z_d;       // Command filter, input omega_d_in_K(2), output omega_d_dot_in_K(2)
 
     Matrix<double, 3, 1> omega_d_in_K;                      // Desired angular velocity in the desired frame
     Matrix<double, 3, 1> omega_d_dot_in_K;                  // Desired angular acceleration in the desired frame

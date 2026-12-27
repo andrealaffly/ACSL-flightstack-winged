@@ -281,12 +281,12 @@ struct controller_internal_members
     Matrix<double, 3, 1> mu_tran_J;
 
     // Command filters
-    _command_filters_::CommandFilter filter_roll_d;          // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
-    _command_filters_::CommandFilter filter_pitch_d;         // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
+    _command_filters_::CommandFilter<2> filter_roll_d;          // Command filter, input eta_rot_d(0), output eta_rot_rate_d(0)
+    _command_filters_::CommandFilter<2> filter_pitch_d;         // Command filter, input eta_rot_d(1), output eta_rot_rate_d(1)
 
-    _command_filters_::CommandFilter filter_omega_x_d;       // Command filter, input omega_rot_d(0), output alpha_rot_d(0)
-    _command_filters_::CommandFilter filter_omega_y_d;       // Command filter, input omega_rot_d(1), output alpha_rot_d(1)
-    _command_filters_::CommandFilter filter_omega_z_d;       // Command filter, input omega_rot_d(2), output alpha_rot_d(2)
+    _command_filters_::CommandFilter<2> filter_omega_x_d;       // Command filter, input omega_rot_d(0), output alpha_rot_d(0)
+    _command_filters_::CommandFilter<2> filter_omega_y_d;       // Command filter, input omega_rot_d(1), output alpha_rot_d(1)
+    _command_filters_::CommandFilter<2> filter_omega_z_d;       // Command filter, input omega_rot_d(2), output alpha_rot_d(2)
 
     // Rotational states 
     // orientation

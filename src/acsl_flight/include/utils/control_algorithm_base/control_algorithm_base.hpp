@@ -56,7 +56,9 @@ class controller_base
 {
     public:
         // Constructor
-        controller_base(flight_params* p) : control_input(Eigen::Vector<float, 8>::Zero()), flight_params_ptr(p){}
+        controller_base(flight_params* p) : control_input(Eigen::Vector<float, 8>::Zero()),
+                                            servo_input(Eigen::Vector<float, 8>::Zero()),
+                                            flight_params_ptr(p){}
 
         // Destructor
         ~controller_base() {}
@@ -106,10 +108,23 @@ class controller_base
         float get_t6() const { return control_input(5);}
         float get_t7() const { return control_input(6);}
         float get_t8() const { return control_input(7);}
+
+        // Getter functions for the servo values
+        float get_s1() const { return servo_input(0);}
+        float get_s2() const { return servo_input(1);}
+        float get_s3() const { return servo_input(2);}
+        float get_s4() const { return servo_input(3);}
+        float get_s5() const { return servo_input(4);}
+        float get_s6() const { return servo_input(5);}
+        float get_s7() const { return servo_input(6);}
+        float get_s8() const { return servo_input(7);}
         
     protected:
         // Thrust values - Control Input from the controller.
         Eigen::Vector<float, 8> control_input;      
+
+        // Servo values - Servo Input from the controller. Stays at zero on the platforms without servos.
+        Eigen::Vector<float, 8> servo_input;
 
         // Instance of the flight_params_ptr to point to the flight_parameter object in
         // flight_main.cpp

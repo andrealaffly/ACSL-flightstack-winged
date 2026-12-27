@@ -55,10 +55,10 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
 #include "NMPC_TD_members.hpp"                // Include for all the members of the NMPC_TD class
 #include "NMPC_TD_logger.hpp"                 // Include for the logging
 
-#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
+#include "setpoint_trajectory.hpp" // Include for the setpoint trajectory
 
 using namespace _control_algorithm_base_;
-using namespace _piecewise_polynomial_trajectory_;
+using namespace _setpoint_trajectory_;
 
 
 // Define the number of states in the boost array for integration
@@ -131,8 +131,8 @@ class nmpc: public controller_base
         void read_params(const std::string& jsonFile);
         void init();
 
-        // Trajectory object (piecewise polynomial for flight, lockstep_trajectory in lockstep builds)
-        piecewise_polynomial_trajectory ud;
+        // Trajectory object (setpoint trajectory for flight, lockstep_trajectory in lockstep builds)
+        setpoint_trajectory ud;
 
         // Logger object
         nmpc_logger logger;

@@ -47,6 +47,7 @@
 #include "px4_defines.hpp"    // Include for the PX4_define terms in a central location
 #include "message_helpers.hpp" // Include for the flightstack messages
 #include <array>              // For the motor command array in applyMotorFailure
+#include "setpoint_planner.hpp" // Include for the setpoint trajectory info and its planner
 
 // ANSI color codes for the startup banner and the flight parameter table
 #define COLOR_BLUE "\033[1;34m"       // Blue ANSI Code
@@ -60,11 +61,14 @@
   FLIGHT PARAMETER defines -------> ================== DO NOT CHANGE ==================
 **********************************************************************************************************************
 */
-// Landing trajectory execution time
-inline constexpr double LANDING_TRAJECTORY_EXECUTION_TIME = 4.0;
-
 // Time buffer after landing to send the disarm signal
 inline constexpr double DISARM_AFTER_LANDING_BUFFER_TIME = 2.0;
+
+// Minimum time before arming, to fuse the mocap data without the motor vibrations
+inline constexpr double MIN_TIME_BEFORE_ARM = 5.0;
+
+// Minimum time between arm_time and start_time, to arm and fuse the mocap data with the motor vibrations
+inline constexpr double MIN_ARM_TO_START_TIME = 5.0;
 
 // Table Column width character for alignment
 #define COL_WIDTH 10                  // Set column width in characters for table alignment
@@ -81,18 +85,6 @@ using namespace _flightstack_;
 /********************************************************************************************************************/
 
 /// ------------------> flight_params.hpp starts here <------------------
-// Struct containing the trajectory info coming from the .json file 
-struct PiecewisePolynomialTrajectoryInfo {
-    // times at which I want to reach the waypoints
-	std::vector<double> waypoint_times_; 
-
-    // matrix containing the piecewise polynomial coefficients
-	std::vector<std::vector<double>> piecewise_polynomial_coefficients_; 
-
-    // number of waypoints
-    int num_waypts;
-};
-
 // Motor failure emulation, same rule as the simulator's motor_disturbances: once the failure time is reached, the
 // normalized command of motor_id is multiplied by total_efficiency, after the controller (the controller does not know).
 // The time is measured from TAKEOFF = the start of the trajectory:
@@ -124,8 +116,8 @@ inline bool applyMotorFailure(const MotorFailureParams& mf, double time_after_ta
 // please include it here and modify as needed in the flight_main.cpp/hpp.
 struct flight_params {
 
-    // Piecewise Polynomial Trajectory Info
-    PiecewisePolynomialTrajectoryInfo traj_params;
+    // Setpoint Trajectory Info, with its planned legs
+    _setpoint_trajectory_::SetpointTrajectoryInfo setpoint_traj_params;
 
     // 1. Flight Arm time
     double arm_time;
@@ -139,31 +131,28 @@ struct flight_params {
     // 4. Trajectory file name
     std::string user_defined_trajectory_file;
 
-    // 5. hover after trajectory is done in seconds
-    double hover_time;
-
-    // 6. EFK2 Fusion of VICON Mocap
+    // 5. EFK2 Fusion of VICON Mocap
     bool mocap;
 
-    // 7. EKF2 Fusion of VIO T265
+    // 6. EKF2 Fusion of VIO T265
     bool vio;
 
-    // 8. EKF2 Fusion of RTK-GPS
+    // 7. EKF2 Fusion of RTK-GPS
     bool weatherApp;
 
-    // 9. Controller rate - Specified as per loop run value in ms.
+    // 8. Controller rate - Specified as per loop run value in ms.
     int controller_rate;
 
-    // 10. Landing Start time
+    // 9. Landing Start time
     double landing_start_time;
 
-    // 11. Landing End time
+    // 10. Landing End time
     double landing_end_time;
 
-    // 12. Flight End time
+    // 11. Flight End time
     double end_time;
 
-    // 13. Motor failure emulation
+    // 12. Motor failure emulation
     MotorFailureParams motor_failure;
 };
 
@@ -178,8 +167,8 @@ public:
     // Method to read flight parameters from a JSON file
     flight_params readFlightConfig(const std::string& jsonFile);
 
-    // Method to read the trajecotry info from a JSON file
-    PiecewisePolynomialTrajectoryInfo readTrajectoryConfig(const std::string& fileName);
+    // Method to read the setpoint trajectory from a JSON file, check it and plan it
+    _setpoint_trajectory_::SetpointTrajectoryInfo readSetpointTrajectoryConfig(const std::string& fileName);
 
     // Method to print the flight parameters at the start of the code
     void printParameterTable(const flight_params& run_params);

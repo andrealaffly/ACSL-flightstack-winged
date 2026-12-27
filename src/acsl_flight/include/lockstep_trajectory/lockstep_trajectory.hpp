@@ -35,8 +35,7 @@
  *              controller calls ud.updateUserDefinedTrajectory(time), this class ignores the time and copies the
  *              stored reference into the trajectory_base fields, so the controller's getters return the simulator's
  *              reference. No trajectory file is read, and no controller code changes.
- *              In lockstep builds, piecewise_polynomial_trajectory.hpp aliases piecewise_polynomial_trajectory to
- *              this class.
+ *              In lockstep builds, setpoint_trajectory.hpp aliases setpoint_trajectory to this class.
  *
  * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
  **********************************************************************************************************************/
@@ -50,9 +49,9 @@
 #include "flight_params.hpp"                    // Include for the flight params (same constructor as the original class)
 #include <vector>                               // Include for the trajectory cache
 
-// Same namespace as piecewise_polynomial_trajectory: every controller does
-// "using namespace _piecewise_polynomial_trajectory_;", and the lockstep alias lives here too.
-namespace _piecewise_polynomial_trajectory_{
+// Same namespace as setpoint_trajectory: every controller does
+// "using namespace _setpoint_trajectory_;", and the lockstep alias lives here too.
+namespace _setpoint_trajectory_{
 
 // Reference received from the simulator every step. One field per trajectory_base field (1:1), in the same
 // frames and units as the original trajectory class produces them.
@@ -83,7 +82,7 @@ inline double lockstep_reference_dt = 0.0;
 class lockstep_trajectory : public _user_defined_trajectory_base_::trajectory_base
 {
     public:
-        // Same signature as piecewise_polynomial_trajecotry, so the controllers' "ud(p)" compiles unchanged.
+        // Same signature as setpoint_trajectory, so the controllers' "ud(p)" compiles unchanged.
         // Loads nothing: the trajectory comes from the simulator every step.
         explicit lockstep_trajectory(flight_params* p);
 
@@ -92,12 +91,12 @@ class lockstep_trajectory : public _user_defined_trajectory_base_::trajectory_ba
         void updateUserDefinedTrajectory(double controller_time);
 
     private:
-        // Kept for partiy with piecewise_polynomial_trajectory, but unused (can be used later)
+        // Kept for partiy with setpoint_trajectory, but unused (can be used later)
         flight_params* flight_params_ptr;
 
 };
 
-} // namespace _piecewise_polynomial_trajectory_
+} // namespace _setpoint_trajectory_
 
 
 #endif  // LOCKSTEP_TRAJECTORY_HPP_

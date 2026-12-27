@@ -46,6 +46,14 @@ namespace _control_
     {
         using std::placeholders::_1;
 
+        /// Only a platform that can follow a pitch reference of its own may get one from the trajectory file
+        /// (platform_has_free_pitch, control_config.hpp)
+        if (flight_params_ptr->setpoint_traj_params.uses_pitch && !platform_has_free_pitch)
+        {
+            FLIGHTSTACK_FATAL(MsgSource::CONTROL, "The trajectory file gives a pitch (pitch_deg), but this platform "
+                              "cannot follow a pitch reference of its own. Remove pitch_deg from the setpoints.");
+        }
+
         /// Declare the parameter for the control period in milliseconds
         // -> Read in the flight_main.cpp functon and passed to this file throught the flight_bridge.
         std::chrono::milliseconds duration(flight_params_ptr->controller_rate);
@@ -57,6 +65,14 @@ namespace _control_
         publisher_actuator_motors_ = create_publisher<px4_msgs::msg::ActuatorMotors>(
             "/fmu/in/actuator_motors",
             10);
+
+        /// Creation of the actuator servos publisher
+        if constexpr (servos_in_use > 0)
+        {
+            publisher_actuator_servos_ = create_publisher<px4_msgs::msg::ActuatorServos>(
+                "/fmu/in/actuator_servos",
+                10);
+        }
 
         /// Creation of the vehicle command publisher
         publisher_vehicle_command_ = create_publisher<px4_msgs::msg::VehicleCommand>(
@@ -184,6 +200,37 @@ namespace _control_
         publisher_actuator_motors_->publish(msg);
     }
 
+    /// Function to publish servo commands
+    void controlNode::publish_actuator_servos(const float s1,
+                                              const float s2,
+                                              const float s3,
+                                              const float s4,
+                                              const float s5,
+                                              const float s6,
+                                              const float s7,
+                                              const float s8)
+    {
+        if constexpr (servos_in_use > 0)
+        {
+            /// Construct the message
+            px4_msgs::msg::ActuatorServos msg{};
+
+            // -> Package the message
+            msg.timestamp = this->get_clock()->now().nanoseconds() / 1000;
+            msg.control[0] = s1;
+            msg.control[1] = s2;
+            msg.control[2] = s3;
+            msg.control[3] = s4;
+            msg.control[4] = s5;
+            msg.control[5] = s6;
+            msg.control[6] = s7;
+            msg.control[7] = s8;
+
+            // -> publish the message
+            publisher_actuator_servos_->publish(msg);
+        }
+    }
+
     double controlNode::get_rk4_timestep()
     {
         // Convert to ms by multiplying with 1e-3
@@ -209,23 +256,34 @@ namespace _control_
         px4_arming_state_ = msg->arming_state;
         px4_nav_state_ = msg->nav_state;
         px4_status_received_ = true;
+        last_status_time_ = time_current_;
+    }
+
+    bool controlNode::px4StatusValid() const
+    {
+        return px4_status_received_ && time_current_ - last_status_time_ < PX4_STATUS_TIMEOUT_S;
     }
 
     bool controlNode::px4ArmedInOffboard() const
     {
-        return px4_status_received_ &&
+        return px4StatusValid() &&
                px4_arming_state_ == px4_msgs::msg::VehicleStatus::ARMING_STATE_ARMED &&
                px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_OFFBOARD;
     }
 
     bool controlNode::px4Disarmed() const
     {
-        return px4_status_received_ && px4_arming_state_ == px4_msgs::msg::VehicleStatus::ARMING_STATE_DISARMED;
+        return px4StatusValid() && px4_arming_state_ == px4_msgs::msg::VehicleStatus::ARMING_STATE_DISARMED;
+    }
+
+    bool controlNode::px4InOffboardMode() const
+    {
+        return px4StatusValid() && px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_OFFBOARD;
     }
 
     bool controlNode::px4InManualMode() const
     {
-        return px4_status_received_ && px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_MANUAL;
+        return px4StatusValid() && px4_nav_state_ == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_MANUAL;
     }
 
     /***********************************************************************************************/
@@ -255,6 +313,15 @@ namespace _control_
     }
 
     /***********************************************************************************************/
+    /*                                  SERVO COMMANDS                                             */
+    /***********************************************************************************************/
+    void controlNode::publish_neutral_servos()
+    {
+        publish_actuator_servos(servo_neutral[0], servo_neutral[1], servo_neutral[2], servo_neutral[3],
+                                servo_neutral[4], servo_neutral[5], servo_neutral[6], servo_neutral[7]);
+    }
+
+    /***********************************************************************************************/
     /*                                  MISSION STATE MACHINE                                      */
     /***********************************************************************************************/
     const char* controlNode::missionStateName(MissionState state)
@@ -262,6 +329,8 @@ namespace _control_
         switch (state)
         {
             case MissionState::PREARM:        return "PREARM";
+            case MissionState::SET_OFFBOARD:  return "SET_OFFBOARD";
+            case MissionState::ARMING:        return "ARMING";
             case MissionState::IDLE:          return "IDLE";
             case MissionState::FLIGHT:        return "FLIGHT";
             case MissionState::DISARMING:     return "DISARMING";
@@ -274,6 +343,7 @@ namespace _control_
     void controlNode::setMissionState(MissionState next_state)
     {
         mission_state_ = next_state;
+        state_start_time_ = time_current_;
 
         // The first command of the new state is sent immediately
         last_command_time_ = time_current_ - COMMAND_RETRY_PERIOD_S;
@@ -308,28 +378,72 @@ namespace _control_
                 // Heartbeat from startup, so that PX4 accepts the switch to offboard at arm_time
                 publish_offboard_control_mode();
                 publish_zero_motors();
+                publish_neutral_servos();
 
                 if (t >= flight_params_ptr->arm_time)
                 {
+                    setMissionState(MissionState::SET_OFFBOARD);
+                }
+                break;
+
+            case MissionState::SET_OFFBOARD:
+                publish_offboard_control_mode();
+                publish_zero_motors();
+                publish_neutral_servos();
+
+                if (px4InOffboardMode())
+                {
+                    setMissionState(MissionState::ARMING);
+                }
+                else if (t - state_start_time_ >= ARMING_STEP_TIMEOUT_S)
+                {
+                    FLIGHTSTACK_ERROR(MsgSource::CONTROL, "PX4 did not switch to offboard mode. Stopping.");
+                    setMissionState(MissionState::DISARMING);
+                }
+                else if (commandRetryDue())
+                {
                     publish_vehicle_command(px4_msgs::msg::VehicleCommand::VEHICLE_CMD_DO_SET_MODE,
                                             ENABLE_CUSTOM_MODE, CUSTOM_MAIN_MODE_OFFBOARD);
-                    arm();
+                }
+                break;
+
+            case MissionState::ARMING:
+                // Only reached once PX4 reports offboard mode: arming in manual mode would hand the
+                // throttle to the RC stick
+                publish_offboard_control_mode();
+                publish_zero_motors();
+                publish_neutral_servos();
+
+                if (px4ArmedInOffboard())
+                {
                     setMissionState(MissionState::IDLE);
+                }
+                else if (t - state_start_time_ >= ARMING_STEP_TIMEOUT_S)
+                {
+                    FLIGHTSTACK_ERROR(MsgSource::CONTROL, "PX4 did not arm. Stopping.");
+                    // The last arm command may still be on its way
+                    disarm();
+                    setMissionState(MissionState::DISARMING);
+                }
+                else if (commandRetryDue())
+                {
+                    arm();
                 }
                 break;
 
             case MissionState::IDLE:
                 publish_offboard_control_mode();
                 publish_idle_motors();
+                publish_neutral_servos();
 
-                if (t >= flight_params_ptr->start_time)
+                // The controller only starts if PX4 is still armed in offboard mode
+                if (!px4ArmedInOffboard())
                 {
-                    // Report only: the pilot decides what to do
-                    if (!px4ArmedInOffboard())
-                    {
-                        FLIGHTSTACK_WARNING(MsgSource::CONTROL,
-                                            "Takeoff time reached, but PX4 does not report armed in offboard mode.");
-                    }
+                    FLIGHTSTACK_ERROR(MsgSource::CONTROL, "PX4 is not armed in offboard mode. Stopping.");
+                    setMissionState(MissionState::DISARMING);
+                }
+                else if (t >= flight_params_ptr->start_time)
+                {
                     setMissionState(MissionState::FLIGHT);
                 }
                 break;
@@ -347,6 +461,7 @@ namespace _control_
             case MissionState::DISARMING:
                 publish_offboard_control_mode();
                 publish_zero_motors();
+                publish_neutral_servos();
 
                 if (px4Disarmed())
                 {
@@ -363,8 +478,14 @@ namespace _control_
                 // throttle to the RC stick
                 publish_offboard_control_mode();
                 publish_zero_motors();
+                publish_neutral_servos();
 
-                if (px4InManualMode())
+                if (!px4Disarmed())
+                {
+                    // A late arm command got through
+                    setMissionState(MissionState::DISARMING);
+                }
+                else if (px4InManualMode())
                 {
                     setMissionState(MissionState::DONE);
                 }
@@ -376,7 +497,8 @@ namespace _control_
                 break;
 
             case MissionState::DONE:
-                // Disarmed and in manual mode: nothing more to publish
+                // Disarmed and in manual mode: stop the flight stack
+                rclcpp::shutdown();
                 break;
         }
     }
@@ -430,10 +552,15 @@ namespace _control_
 
             publish_actuator_motors(motors[0], motors[1], motors[2], motors[3],
                                     motors[4], motors[5], motors[6], motors[7]);
+
+            publish_actuator_servos(controller_.get_s1(), controller_.get_s2(), controller_.get_s3(),
+                                    controller_.get_s4(), controller_.get_s5(), controller_.get_s6(),
+                                    controller_.get_s7(), controller_.get_s8());
         }
         else
         {
             publish_zero_motors();
+            publish_neutral_servos();
         }
     }
     

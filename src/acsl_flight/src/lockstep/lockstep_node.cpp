@@ -157,7 +157,7 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
         return;
     }
 
-    auto & cache = _piecewise_polynomial_trajectory_::lockstep_reference_cache;
+    auto & cache = _setpoint_trajectory_::lockstep_reference_cache;
 
     // The first chunk (re)starts the upload
     if (request->first_index == 0) {
@@ -166,8 +166,8 @@ void lockstepNode::trajectory_callback(const std::shared_ptr<Trajectory::Request
             FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, response->message);
             return;
         }
-        cache.assign(request->total_samples, _piecewise_polynomial_trajectory_::lockstep_reference{});
-        _piecewise_polynomial_trajectory_::lockstep_reference_dt = request->dt;
+        cache.assign(request->total_samples, _setpoint_trajectory_::lockstep_reference{});
+        _setpoint_trajectory_::lockstep_reference_dt = request->dt;
         samples_received_ = 0;
     }
 
@@ -235,7 +235,7 @@ void lockstepNode::step_callback(const std::shared_ptr<Step::Request> request,
     }
 
     // No controller output before the whole trajectory is cached (MPC horizons read it)
-    const auto & cache = _piecewise_polynomial_trajectory_::lockstep_reference_cache;
+    const auto & cache = _setpoint_trajectory_::lockstep_reference_cache;
     if (cache.empty() || samples_received_ != cache.size()) {
         FLIGHTSTACK_WARNING(MsgSource::LOCKSTEP, "Lockstep step before the trajectory upload finished. Ignored, seq:", request->seq);
         return;
@@ -249,11 +249,11 @@ void lockstepNode::step_callback(const std::shared_ptr<Step::Request> request,
     expected_seq_ = request->seq + 1;
 
     // Time of the reference that comes with this Step (requests at any other time are read from the cache)
-    _piecewise_polynomial_trajectory_::lockstep_reference_time = request->time;
+    _setpoint_trajectory_::lockstep_reference_time = request->time;
 
     // 1) Inject this step's reference. The controller reads it through
     //    ud.updateUserDefinedTrajectory() -> lockstep_trajectory (same thread, same callback).
-    auto & ref = _piecewise_polynomial_trajectory_::lockstep_reference_store;
+    auto & ref = _setpoint_trajectory_::lockstep_reference_store;
     // Unpack the arrays
     for (int i = 0; i < 3; ++i) {
         ref.position(i)             = request->ref_position[i];

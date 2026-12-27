@@ -1,0 +1,88 @@
+{
+  "TRANSLATIONAL": {
+    "KP_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [2.0, 0.0, 0.0],
+        [0.0, 1.8, 0.0],
+        [0.0, 0.0, 4.0]
+      ]
+    },
+    "KI_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [0.3, 0.0, 0.0],
+        [0.0, 0.3, 0.0],
+        [0.0, 0.0, 2.0]
+      ]
+    },
+    "KD_translational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [2.0, 0.0, 0.0],
+        [0.0, 2.0, 0.0],
+        [0.0, 0.0, 4.0]
+      ]
+    }
+  },
+
+  "FILTERS": {
+    "A_filter_mu": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [-77, -1960, -8000],
+        [  1,     0,     0],
+        [  0,     1,     0]
+      ]
+    },
+    "B_filter_mu": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [1],
+        [0],
+        [0]
+      ]
+    },
+    "C_filter_mu": {
+      "scaling_coef": 0.5,
+      "matrix": [
+        [0, 8000, 0]
+      ]
+    }
+  },
+
+  "ROTATIONAL": {
+    "KP_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [10.0, 0.0, 0.0],
+        [0.0, 11.5, 0.0],
+        [0.0, 0.0, 3.0]
+      ]
+    },
+    "KI_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [7.0, 0.0, 0.0],
+        [0.0, 11.5, 0.0],
+        [0.0, 0.0, 1.0]
+      ]
+    },
+    "KD_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [9.0, 0.0, 0.0],
+        [0.0, 7.5, 0.0],
+        [0.0, 0.0, 3.0]
+      ]
+    },
+    "Ka_rotational": {
+      "scaling_coef": 1.0,
+      "matrix": [
+        [0.9],
+        [1.0],
+        [1.1]
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "yaw_mode": "setpoints",
+  "limits": {
+    "max_velocity_xyz": [0.546875, 0.546875, 0.546875],
+    "max_acceleration_xyz": [0.469574275274958, 0.469574275274958, 0.469574275274958],
+    "max_jerk_xyz": [0.8203125, 0.8203125, 0.8203125]
+  },
+  "yaw_limits": {"max_rate_deg_s": 60, "max_acceleration_deg_s2": 60, "max_jerk_deg_s3": 120},
+  "setpoints": [
+    {"xyz": [0.0, 0.0, 0.0]},
+    {"xyz": [0.0, 0.0, -1.0], "hold_s": 3.0},
+    {"xyz": [0.0, 0.0, -1.0], "yaw_turn_deg": 720.0, "hold_s": 3.0}
+  ]
+}

@@ -62,10 +62,10 @@ ________/\\\__________/\\\\\\\\\______/\\\\\\\\\\\\\____/\\\\\\\\\\\\\___
 #include "PID_OMEGA_members.hpp"            // Include for all the members of the PID class
 #include "PID_OMEGA_logger.hpp"             // Include for the logging.
 
-#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
+#include "setpoint_trajectory.hpp" // Include for the setpoint trajectory
 
 using namespace _control_algorithm_base_;
-using namespace _piecewise_polynomial_trajectory_;
+using namespace _setpoint_trajectory_;
 
 // Define the number of states in the boost array for integration
 #define NSI 16
@@ -119,7 +119,7 @@ class pid_omega : public controller_base
         void validateGains() const;
 
         // Piecewise polynomial trajectory object
-        piecewise_polynomial_trajectory ud;
+        setpoint_trajectory ud;
 
         // Initialize the logger
         pid_omega_logger logger;
